@@ -1,0 +1,252 @@
+{
+  "info": {
+    "_postman_id": "7f3a1c2d-84a6-4c9a-9f88-cargotrace0001",
+    "name": "CargoTrace REST API",
+    "description": "Complete Postman collection for CargoTrace – Global Shipment Visibility & Tracking Platform (Laravel Sanctum API).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://127.0.0.1:8000/api" },
+    { "key": "token", "value": "" }
+  ],
+  "auth": {
+    "type": "bearer",
+    "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }]
+  },
+  "item": [
+    {
+      "name": "Authentication",
+      "item": [
+        {
+          "name": "Health Check",
+          "request": { "method": "GET", "url": "{{base_url}}/health" }
+        },
+        {
+          "name": "Register Customer",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"API Customer\",\n  \"email\": \"apicustomer@example.com\",\n  \"company_name\": \"Demo Freight Co\",\n  \"password\": \"<password>\",\n  \"password_confirmation\": \"<password>\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/register"
+          },
+          "response": [
+            {
+              "name": "201 Created",
+              "status": "Created",
+              "code": 201,
+              "body": "{\n  \"success\": true,\n  \"message\": \"Customer account registered.\",\n  \"data\": {\n    \"user\": { \"id\": 5, \"name\": \"API Customer\", \"email\": \"apicustomer@example.com\", \"role\": \"customer\" },\n    \"token\": \"1|sanctum_token_value\"\n  }\n}"
+            },
+            {
+              "name": "422 Validation Error",
+              "status": "Unprocessable Entity",
+              "code": 422,
+              "body": "{\n  \"success\": false,\n  \"message\": \"Validation failed.\",\n  \"errors\": { \"email\": [\"The email has already been taken.\"] }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Login",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"<user-email>\",\n  \"password\": \"<password>\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/login"
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "body": "{\n  \"success\": true,\n  \"message\": \"Authenticated successfully.\",\n  \"data\": { \"user\": { \"id\": 2, \"role\": \"operator\" }, \"token\": \"2|sanctum_token_value\" }\n}"
+            },
+            {
+              "name": "401 Invalid Credentials",
+              "status": "Unauthorized",
+              "code": 401,
+              "body": "{\n  \"success\": false,\n  \"message\": \"Invalid email or password.\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "Get Authenticated User",
+          "request": { "method": "GET", "header": [{ "key": "Accept", "value": "application/json" }], "url": "{{base_url}}/user" },
+          "response": [
+            {
+              "name": "401 Unauthenticated",
+              "status": "Unauthorized",
+              "code": 401,
+              "body": "{\n  \"success\": false,\n  \"message\": \"Authentication required.\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "Logout",
+          "request": { "method": "POST", "header": [{ "key": "Accept", "value": "application/json" }], "url": "{{base_url}}/logout" }
+        }
+      ]
+    },
+    {
+      "name": "Shipments",
+      "item": [
+        {
+          "name": "List Shipments (with filters & pagination)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{base_url}}/shipments?status=IN_TRANSIT&page=1"
+          }
+        },
+        {
+          "name": "Create Shipment",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customer_id\": 3,\n  \"carrier_id\": 1,\n  \"origin_location_id\": 1,\n  \"destination_location_id\": 3,\n  \"cargo_type\": \"Electronics\",\n  \"weight\": 1200.5,\n  \"volume\": 12.4,\n  \"expected_departure\": \"2026-12-01 08:00:00\",\n  \"expected_arrival\": \"2026-12-12 18:00:00\",\n  \"items\": [{\"item_name\": \"Rack Server\", \"description\": \"Palletized\", \"quantity\": 4, \"unit\": \"Pallets\"}]\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/shipments"
+          }
+        },
+        {
+          "name": "Get Shipment Detail",
+          "request": { "method": "GET", "header": [{ "key": "Accept", "value": "application/json" }], "url": "{{base_url}}/shipments/1" },
+          "response": [
+            {
+              "name": "403 Forbidden (Other Customer)",
+              "status": "Forbidden",
+              "code": 403,
+              "body": "{\n  \"success\": false,\n  \"message\": \"This action is unauthorized.\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "Update Shipment",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"shipment_number\": \"CT-2026-100001\",\n  \"customer_id\": 3,\n  \"carrier_id\": 1,\n  \"origin_location_id\": 1,\n  \"destination_location_id\": 3,\n  \"cargo_type\": \"Updated Electronics\",\n  \"weight\": 1300.0,\n  \"volume\": 13.0,\n  \"expected_departure\": \"2026-12-01 08:00:00\",\n  \"expected_arrival\": \"2026-12-12 18:00:00\",\n  \"notes\": \"Updated via API\",\n  \"items\": [{\"item_name\": \"Rack Server\", \"description\": \"Palletized\", \"quantity\": 4, \"unit\": \"Pallets\"}]\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/shipments/1"
+          }
+        },
+        {
+          "name": "Update Shipment ETA",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"estimated_arrival\": \"2026-12-13 06:00:00\",\n  \"delay_reason\": \"Berth queue at Singapore\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/shipments/1/eta"
+          }
+        },
+        {
+          "name": "Delete Shipment (Admin only)",
+          "request": { "method": "DELETE", "header": [{ "key": "Accept", "value": "application/json" }], "url": "{{base_url}}/shipments/1" }
+        },
+        {
+          "name": "Get Shipment Tracking Events",
+          "request": { "method": "GET", "header": [{ "key": "Accept", "value": "application/json" }], "url": "{{base_url}}/shipments/1/tracking" }
+        },
+        {
+          "name": "Add Tracking Event",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"IN_TRANSIT\",\n  \"event_category\": \"NORMAL\",\n  \"occurred_at\": \"2026-12-03 14:30:00\",\n  \"location_id\": 2,\n  \"location_name\": \"Port of Singapore\",\n  \"latitude\": 1.2644,\n  \"longitude\": 103.8220,\n  \"description\": \"Vessel berthed at PSA Tuas.\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/shipments/1/tracking"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Carriers",
+      "item": [
+        { "name": "List Carriers", "request": { "method": "GET", "header": [{ "key": "Accept", "value": "application/json" }], "url": "{{base_url}}/carriers" } },
+        {
+          "name": "Create Carrier (Admin only)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"carrier_name\": \"Evergreen Marine\",\n  \"carrier_code\": \"EGLV\",\n  \"contact_person\": \"Kevin Hartono\",\n  \"email\": \"ops@evergreen-demo.example\",\n  \"phone\": \"+62 21 5550 8899\",\n  \"address\": \"Jakarta, Indonesia\",\n  \"is_active\": true\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/carriers"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Locations",
+      "item": [
+        { "name": "List Locations", "request": { "method": "GET", "header": [{ "key": "Accept", "value": "application/json" }], "url": "{{base_url}}/locations" } },
+        {
+          "name": "Create Location (Admin only)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"location_name\": \"Port of Hamburg\",\n  \"city\": \"Hamburg\",\n  \"country\": \"Germany\",\n  \"address\": \"Bei St. Annen 1, 20457 Hamburg\",\n  \"latitude\": 53.5461,\n  \"longitude\": 9.9661,\n  \"description\": \"Major European container port.\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/locations"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Exceptions",
+      "item": [
+        { "name": "List Shipment Exceptions", "request": { "method": "GET", "header": [{ "key": "Accept", "value": "application/json" }], "url": "{{base_url}}/shipments/1/exceptions" } },
+        {
+          "name": "Create Shipment Exception",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"exception_type\": \"PORT_CONGESTION\",\n  \"severity\": \"MEDIUM\",\n  \"description\": \"Berth congestion causing 12h wait.\",\n  \"detected_at\": \"2026-12-03 16:00:00\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/shipments/1/exceptions"
+          }
+        },
+        {
+          "name": "Update Exception Status",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"RESOLVED\",\n  \"resolution_notes\": \"Vessel cleared berth.\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/exceptions/1"
+          }
+        }
+      ]
+    }
+  ]
+}

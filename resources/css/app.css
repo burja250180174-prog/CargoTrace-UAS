@@ -1,0 +1,203 @@
+@import 'tailwindcss';
+@import 'leaflet/dist/leaflet.css';
+
+@source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
+@source '../../storage/framework/views/*.php';
+@source '../views/**/*.blade.php';
+@source '../js/**/*.js';
+
+@theme {
+    --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --color-navy-950: #0B1220;
+    --color-navy-900: #111C2E;
+    --color-navy-800: #17243A;
+    --color-navy-700: #1F304C;
+    --color-brand-blue: #2563EB;
+    --color-brand-cyan: #38BDF8;
+    --color-text-main: #F8FAFC;
+    --color-text-muted: #94A3B8;
+    --color-state-success: #22C55E;
+    --color-state-warning: #F59E0B;
+    --color-state-danger: #EF4444;
+}
+
+@layer base {
+    html,
+    body {
+        background-color: #0B1220;
+        color: #F8FAFC;
+        font-family: var(--font-sans);
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+    }
+
+    ::selection {
+        background-color: rgba(37, 99, 235, 0.35);
+        color: #F8FAFC;
+    }
+}
+
+.ct-surface-card {
+    background-color: #17243A;
+    border: 1px solid rgba(148, 163, 184, 0.14);
+    border-radius: 0.75rem;
+    box-shadow: 0 4px 20px -4px rgba(5, 10, 20, 0.45);
+}
+
+.ct-input {
+    width: 100%;
+    background-color: #0B1220;
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    color: #F8FAFC;
+    border-radius: 0.5rem;
+    padding: 0.625rem 0.875rem;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.ct-input::placeholder {
+    color: #64748B;
+}
+
+.ct-input:focus {
+    outline: none;
+    border-color: #38BDF8;
+    box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.14);
+}
+
+.ct-btn-primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    background-color: #2563EB;
+    color: #F8FAFC;
+    font-weight: 600;
+    font-size: 0.875rem;
+    border-radius: 0.5rem;
+    padding: 0.625rem 1.125rem;
+    transition: background-color 150ms ease, transform 150ms ease;
+}
+
+.ct-btn-primary:hover {
+    background-color: #1D4ED8;
+}
+
+.ct-btn-secondary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    background-color: #17243A;
+    border: 1px solid rgba(148, 163, 184, 0.2);
+    color: #F8FAFC;
+    font-weight: 500;
+    font-size: 0.875rem;
+    border-radius: 0.5rem;
+    padding: 0.625rem 1rem;
+    transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.ct-btn-secondary:hover {
+    background-color: #1F304C;
+    border-color: rgba(56, 189, 248, 0.4);
+}
+
+/* Leaflet map dark-theme integration & custom CargoTrace markers */
+.ct-leaflet-map {
+    position: relative;
+    z-index: 1;
+}
+
+.ct-leaflet-map .leaflet-pane,
+.ct-leaflet-map .leaflet-top,
+.ct-leaflet-map .leaflet-bottom {
+    z-index: 10;
+}
+
+.ct-leaflet-map .leaflet-popup-content-wrapper,
+.ct-leaflet-map .leaflet-popup-tip {
+    background-color: #111C2E;
+    color: #F8FAFC;
+    border: 1px solid rgba(56, 189, 248, 0.35);
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55);
+}
+
+.ct-leaflet-map .leaflet-popup-close-button {
+    color: #94A3B8;
+}
+
+.ct-leaflet-map .leaflet-popup-close-button:hover {
+    color: #F8FAFC;
+}
+
+.ct-marker-wrapper {
+    background: transparent;
+    border: none;
+}
+
+.ct-marker-pin {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 8px 3px 5px;
+    border-radius: 9999px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    color: #F8FAFC;
+    border: 2px solid #F8FAFC;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.55);
+    white-space: nowrap;
+    transform: translate(-50%, -50%);
+    transition: transform 160ms ease, box-shadow 160ms ease;
+}
+
+.ct-marker-pin--origin { background-color: #2563EB; }
+.ct-marker-pin--destination { background-color: #16A34A; }
+.ct-marker-pin--tracking { background-color: #0284C7; }
+.ct-marker-pin--current { background-color: #D97706; border-color: #FEF08A; }
+.ct-marker-pin--exception { background-color: #DC2626; border-color: #FECACA; }
+
+.ct-marker-pin--highlighted {
+    transform: translate(-50%, -50%) scale(1.18);
+    box-shadow: 0 0 0 6px rgba(56, 189, 248, 0.45), 0 6px 16px rgba(0, 0, 0, 0.7);
+}
+
+/* Notification bell & toast animations */
+@keyframes ctBellRing {
+    0%, 100% { transform: rotate(0deg); }
+    15% { transform: rotate(14deg); }
+    30% { transform: rotate(-12deg); }
+    45% { transform: rotate(9deg); }
+    60% { transform: rotate(-6deg); }
+    75% { transform: rotate(3deg); }
+}
+
+.ct-bell-ring {
+    animation: ctBellRing 850ms ease-in-out;
+}
+
+@keyframes ctToastIn {
+    from { opacity: 0; transform: translateY(-8px) translateX(12px); }
+    to { opacity: 1; transform: translateY(0) translateX(0); }
+}
+
+.ct-toast-item {
+    animation: ctToastIn 220ms ease-out forwards;
+    transition: opacity 200ms ease, transform 200ms ease;
+}
+
+.ct-toast-item--leaving {
+    opacity: 0;
+    transform: translateX(18px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .ct-bell-ring,
+    .ct-toast-item {
+        animation: none !important;
+        transition: none !important;
+    }
+}

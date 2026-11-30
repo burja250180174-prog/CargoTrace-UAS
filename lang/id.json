@@ -1,0 +1,19 @@
+{
+    "Showing": "Menampilkan",
+    "to": "sampai",
+    "of": "dari",
+    "results": "hasil",
+    "Pagination Navigation": "Navigasi Halaman",
+    "Go to page :page": "Ke halaman :page",
+    "Previous": "Sebelumnya",
+    "Next": "Berikutnya",
+    "&laquo; Previous": "&laquo; Sebelumnya",
+    "Next &raquo;": "Berikutnya &raquo;",
+    "We have emailed your password reset link.": "Kami telah mengirimkan tautan atur ulang kata sandi ke email Anda.",
+    "Your password has been reset.": "Kata sandi Anda telah berhasil diatur ulang.",
+    "passwords.sent": "Kami telah mengirimkan tautan atur ulang kata sandi ke email Anda.",
+    "passwords.reset": "Kata sandi Anda telah berhasil diatur ulang.",
+    "passwords.user": "Kami tidak dapat menemukan pengguna dengan alamat email tersebut.",
+    "passwords.token": "Token atur ulang kata sandi ini tidak valid atau telah kedaluwarsa.",
+    "passwords.throttled": "Harap tunggu beberapa saat sebelum mencoba kembali."
+}
