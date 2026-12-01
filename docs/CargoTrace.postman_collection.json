@@ -247,6 +247,35 @@
           }
         }
       ]
+    },
+    {
+      "name": "Map, Geocoding & Weather",
+      "item": [
+        {
+          "name": "Get Shipment Map Data",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{base_url}}/shipments/1/map"
+          }
+        },
+        {
+          "name": "Geocode Location Query (Admin/Operator)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{base_url}}/locations/geocode?query=Port+of+Singapore&limit=5"
+          }
+        },
+        {
+          "name": "Get Weather Telemetry",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{base_url}}/weather?latitude=-6.1045&longitude=106.8805&location_name=Port+of+Tanjung+Priok"
+          }
+        }
+      ]
     }
   ]
 }

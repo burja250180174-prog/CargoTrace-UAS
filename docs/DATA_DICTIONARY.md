@@ -1,467 +1,316 @@
 # CargoTrace Data Dictionary
 
-This document describes every database table in the CargoTrace schema, derived from the actual Laravel migrations in `database/migrations/`.
+This document documents every actual database table in **CargoTrace**, derived strictly from the 18 migration files under `database/migrations/` and Eloquent models under `app/Models/`.
 
 ---
 
-## Table of Contents
+## Table Summary
 
-1. [users](#1-users)
-2. [password_reset_tokens](#2-password_reset_tokens)
-3. [sessions](#3-sessions)
-4. [carriers](#4-carriers)
-5. [locations](#5-locations)
-6. [shipments](#6-shipments)
-7. [shipment_items](#7-shipment_items)
-8. [tracking_events](#8-tracking_events)
-9. [shipment_exceptions](#9-shipment_exceptions)
-10. [notifications](#10-notifications)
-11. [audit_logs](#11-audit_logs)
-12. [system_settings](#12-system_settings)
-13. [personal_access_tokens](#13-personal_access_tokens)
-14. [cache](#14-cache)
-15. [jobs](#15-jobs)
-16. [Relationship Summary](#16-relationship-summary)
-17. [Enum Reference Values](#17-enum-reference-values)
-
----
-
-## 1. users
-
-Stores all application user accounts including Administrators, Logistics Operators, and Customers.
-
-| Column | Type | Nullable | Default | Unique | Index | Description |
-|--------|------|:--------:|---------|:------:|:-----:|-------------|
-| `id` | `bigint unsigned` | No | auto | PK | PK | Surrogate primary key |
-| `name` | `varchar(255)` | No | — | No | No | Full display name |
-| `email` | `varchar(255)` | No | — | ✅ | ✅ | Login email, globally unique |
-| `role` | `varchar(32)` | No | `customer` | No | ✅ | Access role: `admin`, `operator`, `customer` |
-| `company_name` | `varchar(255)` | Yes | NULL | No | No | Employer or company name |
-| `phone` | `varchar(40)` | Yes | NULL | No | No | Contact phone number |
-| `is_active` | `tinyint(1)` | No | `1` | No | ✅ | Account active flag; inactive blocks login |
-| `email_verified_at` | `timestamp` | Yes | NULL | No | No | Email verification timestamp |
-| `password` | `varchar(255)` | No | — | No | No | Bcrypt-hashed password (12 rounds) |
-| `remember_token` | `varchar(100)` | Yes | NULL | No | No | "Remember me" cookie token |
-| `created_at` | `timestamp` | Yes | NULL | No | No | Record creation timestamp |
-| `updated_at` | `timestamp` | Yes | NULL | No | No | Last update timestamp |
-
-**Relationships:**
-- Has many `shipments` (as customer, as creator).
-- Has many `tracking_events` (as creator).
-- Has many `shipment_exceptions` (as reporter, as resolver).
-- Has many `notifications`.
-- Has many `audit_logs`.
-- Has many `personal_access_tokens` (Sanctum).
-- Has many `sessions`.
+| # | Table | Purpose | Model / Component |
+|---|-------|---------|-------------------|
+| 1 | `users` | Application user accounts (`admin`, `operator`, `customer`) | `App\Models\User` |
+| 2 | `password_reset_tokens` | Password reset tokens (60-min expiration) | Laravel `PasswordBroker` |
+| 3 | `sessions` | Server-side web sessions (`SESSION_DRIVER=database`) | Session Manager / `SecurityHelper` |
+| 4 | `carriers` | Logistics carrier partner master data | `App\Models\Carrier` |
+| 5 | `locations` | Ports, airports, and logistics hubs with coordinates | `App\Models\Location` |
+| 6 | `shipments` | Core shipment records, schedule, and delay telemetry | `App\Models\Shipment` |
+| 7 | `shipment_items` | Cargo line items belonging to each shipment | `App\Models\ShipmentItem` |
+| 8 | `tracking_events` | Immutable chronological shipment movement timeline | `App\Models\TrackingEvent` |
+| 9 | `shipment_exceptions` | Operational exceptions and resolution tracking | `App\Models\ShipmentException` |
+| 10 | `notifications` | User-scoped alerts with `event_key` deduplication | `App\Models\AppNotification` |
+| 11 | `audit_logs` | Append-only security & operational audit history | `App\Models\AuditLog` |
+| 12 | `system_settings` | Admin-configurable operational parameters | `App\Models\SystemSetting` |
+| 13 | `personal_access_tokens` | Laravel Sanctum API bearer tokens | Laravel Sanctum |
+| 14 | `cache` | Database cache entries | Laravel Cache |
+| 15 | `cache_locks` | Atomic cache locks (e.g., Nominatim rate-limit pacing) | Laravel Cache |
+| 16 | `jobs` | Queued background jobs | Laravel Queue |
+| 17 | `job_batches` | Batch job metadata | Laravel Queue |
+| 18 | `failed_jobs` | Failed queue job records | Laravel Queue |
 
 ---
 
-## 2. password_reset_tokens
+## 1. `users`
 
-Stores one-time tokens for the Forgot Password / Reset Password workflow.
+Migrations: `0001_01_01_000000_create_users_table.php`, `2026_11_27_000001_add_role_fields_to_users_table.php`
 
-| Column | Type | Nullable | Default | Unique | Description |
-|--------|------|:--------:|---------|:------:|-------------|
-| `email` | `varchar(255)` | No | — | PK | Email address (primary key) |
-| `token` | `varchar(255)` | No | — | No | SHA-256 hashed reset token |
-| `created_at` | `timestamp` | Yes | NULL | No | Token creation time; expired after 60 minutes |
-
-**Notes:**
-- One token per email address (previous tokens are overwritten on new request).
-- The raw token is sent in the reset email; only the hash is stored.
-- Tokens older than 60 minutes are considered invalid.
-
----
-
-## 3. sessions
-
-Database-backed session storage for web authentication.
-
-| Column | Type | Nullable | Default | Index | Description |
-|--------|------|:--------:|---------|:-----:|-------------|
-| `id` | `varchar(255)` | No | — | PK | Session ID (primary key) |
-| `user_id` | `bigint unsigned` | Yes | NULL | ✅ | FK → `users.id` (nullable for guest sessions) |
-| `ip_address` | `varchar(45)` | Yes | NULL | No | Client IP address (supports IPv6) |
-| `user_agent` | `text` | Yes | NULL | No | Client browser/UA string |
-| `payload` | `longtext` | No | — | No | Encrypted session payload |
-| `last_activity` | `int` | No | — | ✅ | Unix timestamp of last activity |
-
-**Notes:**
-- Session revocation on password change deletes all sessions for the user (excluding current).
-- Session garbage collection is handled by Laravel's session manager.
+| Column | Type | Nullable | Default | Constraints / Indexes | Description |
+|--------|------|:--------:|---------|------------------------|-------------|
+| `id` | `bigint unsigned` | No | auto | Primary Key | Unique user identifier |
+| `name` | `varchar(255)` | No | — | — | Full display name |
+| `email` | `varchar(255)` | No | — | Unique | Login email address (stored normalized lowercase) |
+| `role` | `varchar(32)` | No | `'customer'` | Index (`users_role_index`) | `admin`, `operator`, or `customer` |
+| `company_name` | `varchar(255)` | Yes | `NULL` | — | Optional company or organization name |
+| `phone` | `varchar(40)` | Yes | `NULL` | — | Optional contact phone number |
+| `is_active` | `boolean` / `tinyint(1)` | No | `1` | Index (`users_is_active_index`) | Active flag checked on every authenticated request |
+| `email_verified_at` | `timestamp` | Yes | `NULL` | — | Verification timestamp |
+| `password` | `varchar(255)` | No | — | Hidden on serialization | Bcrypt password hash |
+| `remember_token` | `varchar(100)` | Yes | `NULL` | Hidden on serialization | Session remember-me token (rotated on password reset/change) |
+| `created_at` | `timestamp` | Yes | `NULL` | — | Record creation timestamp |
+| `updated_at` | `timestamp` | Yes | `NULL` | — | Record update timestamp |
 
 ---
 
-## 4. carriers
+## 2. `password_reset_tokens`
 
-Master data for freight carrier partners.
+Migration: `0001_01_01_000000_create_users_table.php`
 
-| Column | Type | Nullable | Default | Unique | Index | Description |
-|--------|------|:--------:|---------|:------:|:-----:|-------------|
-| `id` | `bigint unsigned` | No | auto | PK | PK | Surrogate primary key |
-| `carrier_name` | `varchar(150)` | No | — | No | ✅ | Full carrier company name |
-| `carrier_code` | `varchar(40)` | No | — | ✅ | ✅ | Short carrier code (unique) |
-| `contact_person` | `varchar(120)` | No | — | No | No | Primary contact name |
-| `email` | `varchar(255)` | No | — | No | No | Contact email address |
-| `phone` | `varchar(40)` | No | — | No | No | Contact phone number |
-| `address` | `text` | No | — | No | No | Carrier office address |
-| `description` | `text` | Yes | NULL | No | No | Optional description |
-| `is_active` | `tinyint(1)` | No | `1` | No | ✅ | Active flag |
-| `created_at` | `timestamp` | Yes | NULL | No | No | Creation timestamp |
-| `updated_at` | `timestamp` | Yes | NULL | No | No | Update timestamp |
-
-**Relationships:**
-- Has many `shipments` (via `carrier_id`).
+| Column | Type | Nullable | Default | Constraints | Description |
+|--------|------|:--------:|---------|-------------|-------------|
+| `email` | `varchar(255)` | No | — | Primary Key | User email address |
+| `token` | `varchar(255)` | No | — | — | Hashed reset token (`expire=60`, `throttle=60` in `config/auth.php`) |
+| `created_at` | `timestamp` | Yes | `NULL` | — | Issuance timestamp |
 
 ---
 
-## 5. locations
+## 3. `sessions`
 
-Master data for port, hub, and warehouse locations with geographic coordinates.
+Migration: `0001_01_01_000000_create_users_table.php`
 
-| Column | Type | Nullable | Default | Index | Description |
-|--------|------|:--------:|---------|:-----:|-------------|
-| `id` | `bigint unsigned` | No | auto | PK | Surrogate primary key |
-| `location_name` | `varchar(150)` | No | — | ✅ | Descriptive location name |
-| `city` | `varchar(100)` | No | — | ✅ | City name |
-| `country` | `varchar(100)` | No | — | ✅ | Country name |
-| `address` | `text` | No | — | No | Full postal address |
-| `latitude` | `decimal(10,7)` | No | — | No | WGS-84 latitude |
-| `longitude` | `decimal(10,7)` | No | — | No | WGS-84 longitude |
-| `description` | `text` | Yes | NULL | No | Optional description |
-| `created_at` | `timestamp` | Yes | NULL | No | Creation timestamp |
-| `updated_at` | `timestamp` | Yes | NULL | No | Update timestamp |
-
-**Relationships:**
-- Has many `shipments` as `origin_location`.
-- Has many `shipments` as `destination_location`.
-- Has many `tracking_events` (via `location_id`, optional FK).
+| Column | Type | Nullable | Default | Constraints / Indexes | Description |
+|--------|------|:--------:|---------|------------------------|-------------|
+| `id` | `varchar(255)` | No | — | Primary Key | Session identifier |
+| `user_id` | `bigint unsigned` | Yes | `NULL` | Index (`sessions_user_id_index`) | Logical link to `users.id` (no DB FK declared in migration) |
+| `ip_address` | `varchar(45)` | Yes | `NULL` | — | Client IPv4/IPv6 address |
+| `user_agent` | `text` | Yes | `NULL` | — | HTTP User-Agent string |
+| `payload` | `longtext` | No | — | — | JSON-serialized session payload (encrypted when `SESSION_ENCRYPT=true`) |
+| `last_activity` | `int` | No | — | Index (`sessions_last_activity_index`) | Last activity Unix timestamp |
 
 ---
 
-## 6. shipments
+## 4. `carriers`
 
-Core entity representing a freight shipment from origin to destination.
+Migration: `2026_11_27_000002_create_carriers_table.php`
 
-| Column | Type | Nullable | Default | Unique | Index | Description |
-|--------|------|:--------:|---------|:------:|:-----:|-------------|
-| `id` | `bigint unsigned` | No | auto | PK | PK | Surrogate primary key |
-| `shipment_number` | `varchar(50)` | No | — | ✅ | Human-readable shipment reference |
-| `customer_id` | `bigint unsigned` | No | — | No | FK | FK → `users.id` (shipment owner) |
-| `carrier_id` | `bigint unsigned` | No | — | No | FK | FK → `carriers.id` |
-| `origin_location_id` | `bigint unsigned` | No | — | No | FK | FK → `locations.id` (origin port) |
-| `destination_location_id` | `bigint unsigned` | No | — | No | FK | FK → `locations.id` (destination port) |
-| `cargo_type` | `varchar(100)` | No | — | No | No | Description of cargo type |
-| `weight` | `decimal(12,2)` | No | — | No | No | Total weight in kg |
-| `volume` | `decimal(12,3)` | No | — | No | No | Total volume in m³ |
-| `expected_departure` | `datetime` | No | — | No | ✅ | Planned departure date/time |
-| `expected_arrival` | `datetime` | No | — | No | ✅ | Originally planned arrival date/time |
-| `estimated_arrival` | `datetime` | Yes | NULL | No | ✅ | Revised estimated arrival (after ETA update) |
-| `actual_arrival` | `datetime` | Yes | NULL | No | No | Actual delivery timestamp |
-| `current_status` | `varchar(32)` | No | `CREATED` | No | ✅ | Lifecycle status (see enum values) |
-| `is_delayed` | `tinyint(1)` | No | `0` | No | ✅ | Whether shipment is currently delayed |
-| `delay_minutes` | `int unsigned` | No | `0` | No | No | Total delay in minutes |
-| `delay_severity` | `varchar(16)` | Yes | NULL | No | ✅ | Delay classification: `LOW`, `MEDIUM`, `HIGH` |
-| `delay_reason` | `text` | Yes | NULL | No | No | Human-readable delay explanation |
-| `eta_updated_at` | `timestamp` | Yes | NULL | No | No | Timestamp of last ETA update |
-| `eta_updated_by` | `bigint unsigned` | Yes | NULL | No | FK | FK → `users.id` (who set the ETA) |
-| `notes` | `text` | Yes | NULL | No | No | General operational notes |
-| `created_by` | `bigint unsigned` | No | — | No | FK | FK → `users.id` (creator) |
-| `created_at` | `timestamp` | Yes | NULL | No | ✅ | Creation timestamp |
-| `updated_at` | `timestamp` | Yes | NULL | No | No | Update timestamp |
-
-**Relationships:**
-- Belongs to `users` (customer), `users` (created_by), `users` (eta_updated_by).
-- Belongs to `carriers`, `locations` (origin), `locations` (destination).
-- Has many `shipment_items`.
-- Has many `tracking_events`.
-- Has many `shipment_exceptions`.
-- Has many `notifications`.
-
-**Foreign key constraints:**
-- `customer_id`, `carrier_id`, `origin_location_id`, `destination_location_id`, `created_by`: `RESTRICT ON DELETE`
-- `eta_updated_by`: `SET NULL ON DELETE`
+| Column | Type | Nullable | Default | Constraints / Indexes | Description |
+|--------|------|:--------:|---------|------------------------|-------------|
+| `id` | `bigint unsigned` | No | auto | Primary Key | Carrier identifier |
+| `carrier_name` | `varchar(150)` | No | — | Index | Carrier display name |
+| `carrier_code` | `varchar(40)` | No | — | Unique | Uppercase carrier code (e.g., `MAEU`, `DHLGF`) |
+| `contact_person` | `varchar(120)` | No | — | — | Primary operations contact |
+| `email` | `varchar(255)` | No | — | — | Carrier contact email |
+| `phone` | `varchar(40)` | No | — | — | Carrier contact phone |
+| `address` | `text` | No | — | — | Office address |
+| `description` | `text` | Yes | `NULL` | — | Optional notes |
+| `is_active` | `boolean` / `tinyint(1)` | No | `1` | Index | Availability flag for new shipments |
+| `created_at` | `timestamp` | Yes | `NULL` | — | Creation timestamp |
+| `updated_at` | `timestamp` | Yes | `NULL` | — | Update timestamp |
 
 ---
 
-## 7. shipment_items
+## 5. `locations`
 
-Individual cargo line items within a shipment manifest.
+Migration: `2026_11_27_000003_create_locations_table.php`
 
-| Column | Type | Nullable | Default | Index | Description |
-|--------|------|:--------:|---------|:-----:|-------------|
-| `id` | `bigint unsigned` | No | auto | PK | Surrogate primary key |
-| `shipment_id` | `bigint unsigned` | No | — | FK | FK → `shipments.id` (cascade delete) |
-| `item_name` | `varchar(150)` | No | — | ✅ | Item description name |
-| `description` | `text` | No | — | No | Detailed item description |
-| `quantity` | `int unsigned` | No | — | No | Number of units |
-| `unit` | `varchar(40)` | No | — | No | Unit of measure (e.g., `carton`, `pallet`) |
-| `weight` | `decimal(12,2)` | Yes | NULL | No | Item weight in kg |
-| `volume` | `decimal(12,3)` | Yes | NULL | No | Item volume in m³ |
-| `created_at` | `timestamp` | Yes | NULL | No | Creation timestamp |
-| `updated_at` | `timestamp` | Yes | NULL | No | Update timestamp |
-
-**Foreign key constraints:**
-- `shipment_id`: `CASCADE ON DELETE`
+| Column | Type | Nullable | Default | Constraints / Indexes | Description |
+|--------|------|:--------:|---------|------------------------|-------------|
+| `id` | `bigint unsigned` | No | auto | Primary Key | Location identifier |
+| `location_name` | `varchar(150)` | No | — | Index | Port, airport, or hub name |
+| `city` | `varchar(100)` | No | — | Index | City |
+| `country` | `varchar(100)` | No | — | Index | Country |
+| `address` | `text` | No | — | — | Full street/terminal address |
+| `latitude` | `decimal(10,7)` | No | — | — | WGS-84 latitude (`-90` to `90`) |
+| `longitude` | `decimal(10,7)` | No | — | — | WGS-84 longitude (`-180` to `180`) |
+| `description` | `text` | Yes | `NULL` | — | Optional notes |
+| `created_at` | `timestamp` | Yes | `NULL` | — | Creation timestamp |
+| `updated_at` | `timestamp` | Yes | `NULL` | — | Update timestamp |
 
 ---
 
-## 8. tracking_events
+## 6. `shipments`
 
-Chronological, append-only log of shipment movement milestones.
+Migrations: `2026_11_27_000004_create_shipments_table.php`, `2026_11_27_000006_add_eta_and_delay_columns_to_shipments_table.php`, `2026_11_27_000013_add_eta_audit_columns_to_shipments_table.php`, `2026_11_30_000014_enhance_notifications_and_analytics_indexes.php`
 
-| Column | Type | Nullable | Default | Index | Description |
-|--------|------|:--------:|---------|:-----:|-------------|
-| `id` | `bigint unsigned` | No | auto | PK | Surrogate primary key |
-| `shipment_id` | `bigint unsigned` | No | — | FK+✅ | FK → `shipments.id` (cascade delete) |
-| `status` | `varchar(32)` | No | `CREATED` | ✅ | Shipment status after this event |
-| `event_category` | `varchar(16)` | No | `NORMAL` | ✅ | `NORMAL` or `EXCEPTION` |
-| `event_type` | `varchar(40)` | No | — | ✅ | Specific event type (e.g., `DEPARTURE`, `ARRIVAL_AT_HUB`) |
-| `status_after_event` | `varchar(32)` | Yes | NULL | No | Alias for status (legacy column, same value) |
-| `occurred_at` | `datetime` | No | — | ✅(composite) | When the event actually occurred |
-| `location_id` | `bigint unsigned` | Yes | NULL | FK | FK → `locations.id` (optional master location) |
-| `location_name` | `varchar(150)` | Yes | NULL | No | Free-text location name (may differ from master) |
-| `latitude` | `decimal(10,7)` | Yes | NULL | No | WGS-84 latitude at time of event |
-| `longitude` | `decimal(10,7)` | Yes | NULL | No | WGS-84 longitude at time of event |
-| `description` | `text` | No | — | No | Human-readable event description |
-| `is_exception` | `tinyint(1)` | No | `0` | ✅ | Whether this event flags an exception |
-| `created_by` | `bigint unsigned` | No | — | FK | FK → `users.id` (who logged it) |
-| `created_at` | `timestamp` | Yes | NULL | No | Record creation timestamp |
-| `updated_at` | `timestamp` | Yes | NULL | No | Record update timestamp |
-
-**Composite index:** `(shipment_id, occurred_at)`
-
-**Foreign key constraints:**
-- `shipment_id`: `CASCADE ON DELETE`
-- `location_id`: `SET NULL ON DELETE`
-- `created_by`: `RESTRICT ON DELETE`
-
----
-
-## 9. shipment_exceptions
-
-Records of operational exceptions (delays, holds, damage) linked to shipments.
-
-| Column | Type | Nullable | Default | Index | Description |
-|--------|------|:--------:|---------|:-----:|-------------|
-| `id` | `bigint unsigned` | No | auto | PK | Surrogate primary key |
-| `shipment_id` | `bigint unsigned` | No | — | FK+✅ | FK → `shipments.id` (cascade delete) |
-| `exception_type` | `varchar(40)` | No | — | ✅ | Category: `CUSTOMS_HOLD`, `DAMAGE`, etc. |
-| `severity` | `varchar(16)` | No | — | ✅ | `LOW`, `MEDIUM`, `HIGH`, `CRITICAL` |
-| `status` | `varchar(24)` | No | `OPEN` | ✅ | Lifecycle: `OPEN`, `INVESTIGATING`, `RESOLVED` |
-| `description` | `text` | No | — | No | Detailed exception description |
-| `detected_at` | `datetime` | No | — | No | When the exception was first detected |
-| `resolved_at` | `datetime` | Yes | NULL | No | When the exception was resolved |
-| `resolution_notes` | `text` | Yes | NULL | No | Resolution description and actions taken |
-| `reported_by` | `bigint unsigned` | No | — | FK | FK → `users.id` (reporter) |
-| `resolved_by` | `bigint unsigned` | Yes | NULL | FK | FK → `users.id` (resolver) |
-| `created_at` | `timestamp` | Yes | NULL | No | Record creation timestamp |
-| `updated_at` | `timestamp` | Yes | NULL | No | Record update timestamp |
-
-**Composite index:** `(shipment_id, status)`
-
-**Foreign key constraints:**
-- `shipment_id`: `CASCADE ON DELETE`
-- `reported_by`: `RESTRICT ON DELETE`
-- `resolved_by`: `SET NULL ON DELETE`
+| Column | Type | Nullable | Default | Constraints / Indexes | Description |
+|--------|------|:--------:|---------|------------------------|-------------|
+| `id` | `bigint unsigned` | No | auto | Primary Key | Shipment identifier |
+| `shipment_number` | `varchar(50)` | No | — | Unique | Tracking number (e.g., `CT-2026-100001`) |
+| `customer_id` | `bigint unsigned` | No | — | FK → `users.id` (`RESTRICT`) | Owning customer user ID |
+| `carrier_id` | `bigint unsigned` | No | — | FK → `carriers.id` (`RESTRICT`) | Assigned carrier ID |
+| `origin_location_id` | `bigint unsigned` | No | — | FK → `locations.id` (`RESTRICT`) | Origin port/hub ID |
+| `destination_location_id` | `bigint unsigned` | No | — | FK → `locations.id` (`RESTRICT`) | Destination port/hub ID |
+| `cargo_type` | `varchar(100)` | No | — | — | Cargo classification |
+| `weight` | `decimal(12,2)` | No | — | — | Total weight (kg) |
+| `volume` | `decimal(12,3)` | No | — | — | Total volume (m³) |
+| `expected_departure` | `datetime` | No | — | Index | Planned departure timestamp |
+| `expected_arrival` | `datetime` | No | — | Index | Baseline planned arrival timestamp |
+| `estimated_arrival` | `datetime` | Yes | `NULL` | Index (`shipments_estimated_arrival_index`) | Revised ETA timestamp |
+| `actual_arrival` | `datetime` | Yes | `NULL` | — | Recorded upon `DELIVERED` event |
+| `eta_updated_at` | `timestamp` | Yes | `NULL` | — | Last ETA modification time |
+| `eta_updated_by` | `bigint unsigned` | Yes | `NULL` | FK → `users.id` (`SET NULL`) | Operator/Admin who updated ETA |
+| `current_status` | `varchar(32)` | No | `'CREATED'` | Index | `CREATED`, `BOOKED`, `PICKED_UP`, `IN_TRANSIT`, `DELIVERED` |
+| `is_delayed` | `boolean` / `tinyint(1)` | No | `0` | Index | Delay flag (`true` when `estimated_arrival > expected_arrival`) |
+| `delay_minutes` | `int unsigned` | No | `0` | — | Computed variance in minutes |
+| `delay_severity` | `varchar(16)` | Yes | `NULL` | Index | `LOW`, `MEDIUM`, `HIGH`, or `NULL` |
+| `delay_reason` | `text` | Yes | `NULL` | — | Delay justification |
+| `notes` | `text` | Yes | `NULL` | — | Operational remarks |
+| `created_by` | `bigint unsigned` | No | — | FK → `users.id` (`RESTRICT`) | Creator user ID |
+| `created_at` | `timestamp` | Yes | `NULL` | Index (`shipments_created_at_index`) | Creation timestamp |
+| `updated_at` | `timestamp` | Yes | `NULL` | — | Update timestamp |
 
 ---
 
-## 10. notifications
+## 7. `shipment_items`
 
-In-app notifications with event-key deduplication.
+Migration: `2026_11_27_000005_create_shipment_items_table.php`
 
-| Column | Type | Nullable | Default | Unique | Index | Description |
-|--------|------|:--------:|---------|:------:|:-----:|-------------|
-| `id` | `bigint unsigned` | No | auto | PK | PK | Surrogate primary key |
-| `user_id` | `bigint unsigned` | No | — | No | FK+✅(composite) | FK → `users.id` (recipient) |
-| `shipment_id` | `bigint unsigned` | Yes | NULL | No | FK | FK → `shipments.id` (nullable) |
-| `exception_id` | `bigint unsigned` | Yes | NULL | No | FK | FK → `shipment_exceptions.id` (nullable) |
-| `type` | `varchar(50)` | No | — | No | ✅(composite) | Notification type category |
-| `event_key` | `varchar(120)` | Yes | NULL | ✅(composite with user_id) | No | Deduplication key (user_id + event_key must be unique) |
-| `title` | `varchar(150)` | No | — | No | No | Short notification title |
-| `message` | `text` | No | — | No | No | Full notification message body |
-| `is_read` | `tinyint(1)` | No | `0` | No | ✅(composite with user_id) | Read status flag |
-| `read_at` | `timestamp` | Yes | NULL | No | No | When the notification was read |
-| `created_at` | `timestamp` | Yes | NULL | No | ✅(composite with user_id) | Creation timestamp |
-| `updated_at` | `timestamp` | Yes | NULL | No | No | Update timestamp |
-
-**Unique constraint:** `(user_id, event_key)` — prevents duplicate notifications for the same event.
-
-**Composite indexes:**
-- `(user_id, is_read)` — unread count queries.
-- `(user_id, type)` — type-filtered queries.
-- `(user_id, created_at)` — chronological feed.
-
-**Foreign key constraints:**
-- `user_id`: `CASCADE ON DELETE`
-- `shipment_id`: `CASCADE ON DELETE`
-- `exception_id`: `CASCADE ON DELETE`
+| Column | Type | Nullable | Default | Constraints / Indexes | Description |
+|--------|------|:--------:|---------|------------------------|-------------|
+| `id` | `bigint unsigned` | No | auto | Primary Key | Line item ID |
+| `shipment_id` | `bigint unsigned` | No | — | FK → `shipments.id` (`CASCADE`) | Parent shipment |
+| `item_name` | `varchar(150)` | No | — | Index | Item name |
+| `description` | `text` | No | — | — | Item packaging/spec details |
+| `quantity` | `int unsigned` | No | — | — | Quantity count |
+| `unit` | `varchar(40)` | No | — | — | Unit (`Crates`, `Pallets`, `Cartons`, etc.) |
+| `weight` | `decimal(12,2)` | Yes | `NULL` | — | Optional item weight |
+| `volume` | `decimal(12,3)` | Yes | `NULL` | — | Optional item volume |
+| `created_at` | `timestamp` | Yes | `NULL` | — | Creation timestamp |
+| `updated_at` | `timestamp` | Yes | `NULL` | — | Update timestamp |
 
 ---
 
-## 11. audit_logs
+## 8. `tracking_events`
 
-Immutable audit trail for all sensitive application actions.
+Migrations: `2026_11_27_000007_create_tracking_events_table.php`, `2026_11_27_000012_align_tracking_events_for_phase3.php`
 
-| Column | Type | Nullable | Default | Index | Description |
-|--------|------|:--------:|---------|:-----:|-------------|
-| `id` | `bigint unsigned` | No | auto | PK | Surrogate primary key |
-| `user_id` | `bigint unsigned` | Yes | NULL | FK | FK → `users.id` (nullable for system actions) |
-| `action` | `varchar(80)` | No | — | ✅ | Action type (e.g., `LOGIN`, `PASSWORD_CHANGED`, `SHIPMENT_CREATED`) |
-| `entity_type` | `varchar(80)` | No | — | ✅(composite) | Model class name (e.g., `Shipment`) |
-| `entity_id` | `bigint unsigned` | Yes | NULL | ✅(composite) | ID of the affected record |
-| `description` | `text` | No | — | No | Human-readable description; no credentials stored |
-| `ip_address` | `varchar(45)` | Yes | NULL | No | Client IP address (supports IPv6) |
-| `created_at` | `timestamp` | No | `CURRENT_TIMESTAMP` | ✅ | Immutable creation timestamp |
-
-**Note:** `audit_logs` has no `updated_at` column — records are immutable.
-
-**Foreign key constraints:**
-- `user_id`: `SET NULL ON DELETE`
-
----
-
-## 12. system_settings
-
-Configurable application parameters managed by Administrators.
-
-| Column | Type | Nullable | Default | Unique | Description |
-|--------|------|:--------:|---------|:------:|-------------|
-| `id` | `bigint unsigned` | No | auto | PK | Surrogate primary key |
-| `setting_key` | `varchar(80)` | No | — | ✅ | Unique setting key (e.g., `delay_threshold_low_minutes`) |
-| `setting_value` | `varchar(255)` | No | — | No | String value of the setting |
-| `description` | `varchar(255)` | Yes | NULL | No | Human-readable description |
-| `created_at` | `timestamp` | Yes | NULL | No | Creation timestamp |
-| `updated_at` | `timestamp` | Yes | NULL | No | Update timestamp |
-
-**Known setting keys:**
-
-| Key | Default Value | Description |
-|-----|--------------|-------------|
-| `delay_threshold_low_minutes` | `60` | Minutes of delay to classify as LOW |
-| `delay_threshold_medium_minutes` | `240` | Minutes of delay to classify as MEDIUM |
-| `delay_threshold_high_minutes` | `480` | Minutes of delay to classify as HIGH |
+| Column | Type | Nullable | Default | Constraints / Indexes | Description |
+|--------|------|:--------:|---------|------------------------|-------------|
+| `id` | `bigint unsigned` | No | auto | Primary Key | Event identifier |
+| `shipment_id` | `bigint unsigned` | No | — | FK → `shipments.id` (`CASCADE`), Composite Index (`shipment_id`, `occurred_at`) | Related shipment |
+| `status` | `varchar(32)` | No | `'CREATED'` | Index | Status associated with event |
+| `event_category` | `varchar(16)` | No | `'NORMAL'` | Index | `NORMAL` or `EXCEPTION` |
+| `event_type` | `varchar(40)` | No | — | Index | Event type constant (`TrackingEvent::EVENT_TYPES`) |
+| `status_after_event` | `varchar(32)` | Yes | `NULL` | — | Synchronized status column from Phase 1/2 schema |
+| `occurred_at` | `datetime` | No | — | Composite Index (`shipment_id`, `occurred_at`) | Chronological milestone time |
+| `location_id` | `bigint unsigned` | Yes | `NULL` | FK → `locations.id` (`SET NULL`) | Optional linked hub |
+| `location_name` | `varchar(150)` | Yes | `NULL` | — | Location text label |
+| `latitude` | `decimal(10,7)` | Yes | `NULL` | — | Optional WGS-84 latitude |
+| `longitude` | `decimal(10,7)` | Yes | `NULL` | — | Optional WGS-84 longitude |
+| `description` | `text` | No | — | — | Milestone description |
+| `is_exception` | `boolean` / `tinyint(1)` | No | `0` | Index | True when category is `EXCEPTION` |
+| `created_by` | `bigint unsigned` | No | — | FK → `users.id` (`RESTRICT`) | Operator/Admin who logged event |
+| `created_at` | `timestamp` | Yes | `NULL` | — | Creation timestamp |
+| `updated_at` | `timestamp` | Yes | `NULL` | — | Update timestamp |
 
 ---
 
-## 13. personal_access_tokens
+## 9. `shipment_exceptions`
 
-Laravel Sanctum API token storage.
+Migration: `2026_11_27_000008_create_shipment_exceptions_table.php`
 
-| Column | Type | Nullable | Default | Unique | Index | Description |
-|--------|------|:--------:|---------|:------:|:-----:|-------------|
-| `id` | `bigint unsigned` | No | auto | PK | PK | Surrogate primary key |
-| `tokenable_type` | `varchar(255)` | No | — | No | Morph type (always `App\Models\User`) |
-| `tokenable_id` | `bigint unsigned` | No | — | No | ✅ (morph) | User ID |
-| `name` | `text` | No | — | No | No | Token name / device name |
-| `token` | `varchar(64)` | No | — | ✅ | No | SHA-256 hashed token value |
-| `abilities` | `text` | Yes | NULL | No | No | JSON array of token abilities |
-| `last_used_at` | `timestamp` | Yes | NULL | No | No | Last usage timestamp |
-| `expires_at` | `timestamp` | Yes | NULL | No | ✅ | Token expiry timestamp |
-| `created_at` | `timestamp` | Yes | NULL | No | No | Creation timestamp |
-| `updated_at` | `timestamp` | Yes | NULL | No | No | Update timestamp |
-
----
-
-## 14. cache
-
-Laravel database cache store.
-
-| Column | Type | Description |
-|--------|------|-------------|
-| `key` | `varchar(255)` PK | Cache key |
-| `value` | `mediumtext` | Serialized cached value |
-| `expiration` | `int` | Unix expiry timestamp |
+| Column | Type | Nullable | Default | Constraints / Indexes | Description |
+|--------|------|:--------:|---------|------------------------|-------------|
+| `id` | `bigint unsigned` | No | auto | Primary Key | Exception ID |
+| `shipment_id` | `bigint unsigned` | No | — | FK → `shipments.id` (`CASCADE`), Composite Index (`shipment_id`, `status`) | Affected shipment |
+| `exception_type` | `varchar(40)` | No | — | Index | `CUSTOMS_HOLD`, `WEATHER_DELAY`, `PORT_CONGESTION`, `DAMAGED`, `MISROUTED`, `DOCUMENTATION_ISSUE` |
+| `severity` | `varchar(16)` | No | — | Index | `LOW`, `MEDIUM`, `HIGH` |
+| `status` | `varchar(24)` | No | `'OPEN'` | Index | `OPEN`, `INVESTIGATING`, `RESOLVED` |
+| `description` | `text` | No | — | — | Exception narrative |
+| `detected_at` | `datetime` | No | — | — | Timestamp reported/detected |
+| `resolved_at` | `datetime` | Yes | `NULL` | — | Timestamp resolved |
+| `resolution_notes` | `text` | Yes | `NULL` | — | Resolution remarks |
+| `reported_by` | `bigint unsigned` | No | — | FK → `users.id` (`RESTRICT`) | Reporter user ID |
+| `resolved_by` | `bigint unsigned` | Yes | `NULL` | FK → `users.id` (`SET NULL`) | Resolver user ID |
+| `created_at` | `timestamp` | Yes | `NULL` | — | Creation timestamp |
+| `updated_at` | `timestamp` | Yes | `NULL` | — | Update timestamp |
 
 ---
 
-## 15. jobs
+## 10. `notifications`
 
-Laravel database queue jobs table.
+Migrations: `2026_11_27_000009_create_notifications_table.php`, `2026_11_30_000014_enhance_notifications_and_analytics_indexes.php`
 
-| Column | Type | Description |
-|--------|------|-------------|
-| `id` | `bigint unsigned` PK | Job ID |
-| `queue` | `varchar(255)` | Queue name |
-| `payload` | `longtext` | Serialized job payload |
-| `attempts` | `tinyint unsigned` | Number of attempts |
-| `reserved_at` | `int unsigned` | Reserved timestamp |
-| `available_at` | `int unsigned` | Available from timestamp |
-| `created_at` | `int unsigned` | Creation timestamp |
-
----
-
-## 16. Relationship Summary
-
-```
-users ──< shipments (as customer_id)
-users ──< shipments (as created_by)
-users ──< shipments (as eta_updated_by)
-users ──< tracking_events (as created_by)
-users ──< shipment_exceptions (as reported_by)
-users ──< shipment_exceptions (as resolved_by)
-users ──< notifications
-users ──< audit_logs
-users ──< personal_access_tokens
-users ──< sessions
-
-carriers ──< shipments
-locations ──< shipments (as origin_location_id)
-locations ──< shipments (as destination_location_id)
-locations ──< tracking_events (as location_id, optional)
-
-shipments ──< shipment_items
-shipments ──< tracking_events
-shipments ──< shipment_exceptions
-shipments ──< notifications
-
-shipment_exceptions ──< notifications (as exception_id)
-```
+| Column | Type | Nullable | Default | Constraints / Indexes | Description |
+|--------|------|:--------:|---------|------------------------|-------------|
+| `id` | `bigint unsigned` | No | auto | Primary Key | Notification ID |
+| `user_id` | `bigint unsigned` | No | — | FK → `users.id` (`CASCADE`) | Recipient user |
+| `shipment_id` | `bigint unsigned` | Yes | `NULL` | FK → `shipments.id` (`CASCADE`) | Optional linked shipment |
+| `exception_id` | `bigint unsigned` | Yes | `NULL` | FK → `shipment_exceptions.id` (`CASCADE`) | Optional linked exception |
+| `type` | `varchar(50)` | No | — | Composite Index (`user_id`, `type`) | Notification type constant |
+| `event_key` | `varchar(120)` | Yes | `NULL` | Unique (`user_id`, `event_key`) `notifications_user_event_unique` | Deterministic deduplication key |
+| `title` | `varchar(150)` | No | — | — | Short heading |
+| `message` | `text` | No | — | — | Notification body |
+| `is_read` | `boolean` / `tinyint(1)` | No | `0` | Composite Index (`user_id`, `is_read`) | Read indicator |
+| `read_at` | `timestamp` | Yes | `NULL` | — | Read timestamp |
+| `created_at` | `timestamp` | Yes | `NULL` | Index (`created_at`), Composite Index (`user_id`, `created_at`) | Creation timestamp |
+| `updated_at` | `timestamp` | Yes | `NULL` | — | Update timestamp |
 
 ---
 
-## 17. Enum Reference Values
+## 11. `audit_logs`
 
-### users.role
-| Value | Description |
-|-------|-------------|
-| `admin` | Full platform administrator |
-| `operator` | Logistics operations staff |
-| `customer` | Shipment owner / client |
+Migration: `2026_11_27_000010_create_audit_logs_table.php` (`$timestamps = false` on `AuditLog` model)
 
-### shipments.current_status
-| Value | Description |
-|-------|-------------|
-| `CREATED` | Shipment registered, not yet booked |
-| `BOOKED` | Carrier assigned and confirmed |
-| `PICKED_UP` | Cargo collected from origin |
-| `IN_TRANSIT` | In transit to destination |
-| `DELIVERED` | Successfully delivered |
+| Column | Type | Nullable | Default | Constraints / Indexes | Description |
+|--------|------|:--------:|---------|------------------------|-------------|
+| `id` | `bigint unsigned` | No | auto | Primary Key | Log ID |
+| `user_id` | `bigint unsigned` | Yes | `NULL` | FK → `users.id` (`SET NULL`) | Actor user ID (nullable) |
+| `action` | `varchar(80)` | No | — | Index | Action constant (e.g., `PASSWORD_CHANGED`, `SHIPMENT_CREATED`) |
+| `entity_type` | `varchar(80)` | No | — | Composite Index (`entity_type`, `entity_id`) | Target model/entity type |
+| `entity_id` | `bigint unsigned` | Yes | `NULL` | Composite Index (`entity_type`, `entity_id`) | Target record ID |
+| `description` | `text` | No | — | — | Sanitized event narrative |
+| `ip_address` | `varchar(45)` | Yes | `NULL` | — | Request IP address |
+| `created_at` | `timestamp` | No | `CURRENT_TIMESTAMP` | Index | Immutable event timestamp |
 
-### shipments.delay_severity
-| Value | Description |
-|-------|-------------|
-| `NULL` | No delay detected |
-| `LOW` | Delay < threshold_medium (default: < 240 min) |
-| `MEDIUM` | Delay < threshold_high (default: < 480 min) |
-| `HIGH` | Delay ≥ threshold_high (default: ≥ 480 min) |
+---
 
-### shipment_exceptions.exception_type
-`CUSTOMS_HOLD`, `DAMAGE`, `LOST`, `DELAY`, `WRONG_ADDRESS`, `PORT_CONGESTION`, `DOCUMENTATION_ERROR`, `WEATHER_DELAY`, `OTHER`
+## 12. `system_settings`
 
-### shipment_exceptions.severity
-`LOW`, `MEDIUM`, `HIGH`, `CRITICAL`
+Migration: `2026_11_27_000011_create_system_settings_table.php`
 
-### shipment_exceptions.status
-| Value | Description |
-|-------|-------------|
-| `OPEN` | Newly reported exception |
-| `INVESTIGATING` | Under active investigation |
-| `RESOLVED` | Exception closed with resolution |
+| Column | Type | Nullable | Default | Constraints | Description |
+|--------|------|:--------:|---------|-------------|-------------|
+| `id` | `bigint unsigned` | No | auto | Primary Key | Setting ID |
+| `setting_key` | `varchar(80)` | No | — | Unique | Key name (active keys: `delay_low_max_hours`, `delay_medium_max_hours`) |
+| `setting_value` | `varchar(255)` | No | — | — | String representation (`'6'`, `'24'` by default) |
+| `description` | `varchar(255)` | Yes | `NULL` | — | Setting documentation |
+| `created_at` | `timestamp` | Yes | `NULL` | — | Creation timestamp |
+| `updated_at` | `timestamp` | Yes | `NULL` | — | Update timestamp |
 
-### tracking_events.event_category
-`NORMAL`, `EXCEPTION`
+---
 
-### tracking_events.status / status_after_event
-Same values as `shipments.current_status`.
+## 13. `personal_access_tokens`
+
+Migration: `2026_11_27_214012_create_personal_access_tokens_table.php`
+
+| Column | Type | Nullable | Default | Constraints / Indexes | Description |
+|--------|------|:--------:|---------|------------------------|-------------|
+| `id` | `bigint unsigned` | No | auto | Primary Key | Token ID |
+| `tokenable_type` | `varchar(255)` | No | — | Morph Index | Model class (`App\Models\User`) |
+| `tokenable_id` | `bigint unsigned` | No | — | Morph Index | Owning user ID |
+| `name` | `text` | No | — | — | Token label (`api-token`) |
+| `token` | `varchar(64)` | No | — | Unique | SHA-256 token hash |
+| `abilities` | `text` | Yes | `NULL` | — | JSON abilities array |
+| `last_used_at` | `timestamp` | Yes | `NULL` | — | Last API usage time |
+| `expires_at` | `timestamp` | Yes | `NULL` | Index | Expiry timestamp |
+| `created_at` | `timestamp` | Yes | `NULL` | — | Issuance timestamp |
+| `updated_at` | `timestamp` | Yes | `NULL` | — | Update timestamp |
+
+---
+
+## 14. Infrastructure Tables (`cache`, `cache_locks`, `jobs`, `job_batches`, `failed_jobs`)
+
+- **`cache`** (`0001_01_01_000001`): `key` PK (`varchar`), `value` (`mediumtext`), `expiration` (`bigint`, index).
+- **`cache_locks`** (`0001_01_01_000001`): `key` PK (`varchar`), `owner` (`varchar`), `expiration` (`bigint`, index).
+- **`jobs`** (`0001_01_01_000002`): `id` PK, `queue` (index), `payload` (`longtext`), `attempts` (`smallint unsigned`), `reserved_at` (`int unsigned`, nullable), `available_at` (`int unsigned`), `created_at` (`int unsigned`).
+- **`job_batches`** (`0001_01_01_000002`): `id` PK (`varchar`), `name`, `total_jobs`, `pending_jobs`, `failed_jobs`, `failed_job_ids` (`longtext`), `options` (`mediumtext`, nullable), `cancelled_at` (`int`, nullable), `created_at` (`int`), `finished_at` (`int`, nullable).
+- **`failed_jobs`** (`0001_01_01_000002`): `id` PK, `uuid` (unique), `connection` (`text`), `queue` (`text`), `payload` (`longtext`), `exception` (`longtext`), `failed_at` (`timestamp`), composite index `(connection, queue, failed_at)`.
+
+---
+
+## 15. Verified Enum Constants (`app/Models/*`)
+
+- **`User::ROLES`:** `admin`, `operator`, `customer`
+- **`Shipment::STATUSES`:** `CREATED`, `BOOKED`, `PICKED_UP`, `IN_TRANSIT`, `DELIVERED`
+- **`Shipment::ALLOWED_TRANSITIONS`:**
+  - `CREATED` → `[CREATED, BOOKED]`
+  - `BOOKED` → `[BOOKED, PICKED_UP]`
+  - `PICKED_UP` → `[PICKED_UP, IN_TRANSIT]`
+  - `IN_TRANSIT` → `[IN_TRANSIT, DELIVERED]`
+  - `DELIVERED` → `[]`
+- **`EtaService` Delay Severity:** `LOW` (`0 < h <= delay_low_max_hours`), `MEDIUM` (`low < h <= delay_medium_max_hours`), `HIGH` (`> delay_medium_max_hours`)
+- **`TrackingEvent::CATEGORIES`:** `NORMAL`, `EXCEPTION`
+- **`TrackingEvent::EVENT_TYPES`:** `SHIPMENT_CREATED`, `CARRIER_BOOKED`, `CARGO_PICKED_UP`, `IN_TRANSIT_UPDATE`, `HUB_ARRIVAL`, `HUB_DEPARTURE`, `CUSTOMS_CLEARANCE`, `DELIVERED`, `EXCEPTION_REPORTED`
+- **`ShipmentException::TYPES`:** `CUSTOMS_HOLD`, `WEATHER_DELAY`, `PORT_CONGESTION`, `DAMAGED`, `MISROUTED`, `DOCUMENTATION_ISSUE`
+- **`ShipmentException::SEVERITIES`:** `LOW`, `MEDIUM`, `HIGH`
+- **`ShipmentException::STATUSES`:** `OPEN`, `INVESTIGATING`, `RESOLVED`
+- **`AppNotification::TYPES`:** `STATUS_CHANGED`, `SHIPMENT_DELIVERED`, `SHIPMENT_DELAYED`, `EXCEPTION_CREATED`, `EXCEPTION_RESOLVED`

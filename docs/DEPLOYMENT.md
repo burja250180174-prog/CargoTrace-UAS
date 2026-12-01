@@ -1,289 +1,113 @@
-# CargoTrace Deployment Guide
+# CargoTrace Production Deployment & Readiness Guide
 
-This guide covers production deployment of the CargoTrace Laravel application.
+This guide covers production deployment preparation for **CargoTrace** based strictly on `composer.json`, `package.json`, `vite.config.js`, `.env.example`, `config/`, and `routes/`.
 
----
-
-## Table of Contents
-
-1. [Server Requirements](#1-server-requirements)
-2. [Pre-Deployment Checklist](#2-pre-deployment-checklist)
-3. [Server Setup](#3-server-setup)
-4. [Application Deployment](#4-application-deployment)
-5. [Environment Configuration](#5-environment-configuration)
-6. [Database Setup](#6-database-setup)
-7. [Frontend Assets](#7-frontend-assets)
-8. [File Permissions and Storage](#8-file-permissions-and-storage)
-9. [Web Server Configuration](#9-web-server-configuration)
-10. [HTTPS and Secure Cookies](#10-https-and-secure-cookies)
-11. [Mail Configuration](#11-mail-configuration)
-12. [Queue Worker](#12-queue-worker)
-13. [Task Scheduler](#13-task-scheduler)
-14. [Laravel Optimization](#14-laravel-optimization)
-15. [Database Backups](#15-database-backups)
-16. [Error Logging and Monitoring](#16-error-logging-and-monitoring)
-17. [Post-Deployment Verification](#17-post-deployment-verification)
-18. [Rollback Procedure](#18-rollback-procedure)
+> **Important Note on Current Status:** CargoTrace is prepared and verified locally for deployment (`APP_ENV=local` in local development). It has **not** yet been deployed to a public hosting server. Do **not** deploy publicly before reviewing the security checklist in Section 2.
 
 ---
 
-## 1. Server Requirements
+## 1. Server & Toolchain Requirements
 
-| Requirement | Minimum | Recommended |
-|-------------|---------|-------------|
-| OS | Ubuntu 22.04 LTS | Ubuntu 24.04 LTS |
-| PHP | 8.3 | 8.3 latest |
-| MySQL | 8.0 | 8.0 latest |
-| Nginx | 1.18 | 1.24+ |
-| Composer | 2.3 | 2.x latest |
-| Node.js | 20 LTS | 20 LTS |
-| npm | 10 | 10 |
-| RAM | 1 GB | 2 GB+ |
-| Disk | 10 GB | 20 GB+ |
-
-**Required PHP extensions:**
-```
-bcmath ctype fileinfo json mbstring openssl pdo pdo_mysql tokenizer xml curl
-```
-
-Install on Ubuntu:
-```bash
-sudo apt install php8.3-{bcmath,ctype,fileinfo,json,mbstring,openssl,pdo,pdo-mysql,tokenizer,xml,curl,cli,fpm}
-```
+- **OS:** Linux (Ubuntu 22.04/24.04 LTS recommended for hosting) or Windows Server
+- **PHP:** `>= 8.3` with `bcmath`, `ctype`, `curl`, `dom`, `fileinfo`, `filter`, `mbstring`, `openssl`, `pdo`, `pdo_mysql`, `tokenizer`, `xml`
+- **Composer:** `2.x`
+- **Node.js & npm:** Node.js `20 LTS+` / npm `10+` (used to build `public/build/` assets via Vite 8)
+- **Database:** MySQL `8.0+`
+- **Web Server:** Nginx + PHP-FPM 8.3 (or Apache with `mod_rewrite` / PHP-FPM)
+- **TLS/HTTPS:** Valid SSL certificate (Let's Encrypt / managed TLS) required before enabling `SESSION_SECURE_COOKIE=true`
 
 ---
 
-## 2. Pre-Deployment Checklist
+## 2. Production Security & Configuration Checklist
 
-Before deploying, verify:
-
-- [ ] PHP 8.3+ installed with required extensions
-- [ ] MySQL 8.0+ running and accessible
-- [ ] Nginx (or Apache) configured
-- [ ] SSL/TLS certificate obtained (Let's Encrypt recommended)
-- [ ] SMTP credentials available for password reset emails
-- [ ] `APP_KEY` generated and secured
-- [ ] Database credentials ready
-- [ ] Domain name configured (DNS pointing to server IP)
-
----
-
-## 3. Server Setup
-
-### Create Application User
-
-```bash
-sudo adduser --disabled-password --gecos "" cargotrace
-sudo usermod -aG www-data cargotrace
-```
-
-### Install PHP 8.3 (Ubuntu)
-
-```bash
-sudo add-apt-repository ppa:ondrej/php
-sudo apt update
-sudo apt install php8.3-fpm php8.3-mysql php8.3-mbstring php8.3-xml php8.3-curl php8.3-bcmath
-```
-
-### Install Node.js 20 LTS
-
-```bash
-curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
-sudo apt install nodejs
-```
-
-### Install Composer
-
-```bash
-curl -sS https://getcomposer.org/installer | php
-sudo mv composer.phar /usr/local/bin/composer
-```
+| Setting | Local / Current | Production Target | Notes |
+|---------|----------------|-------------------|-------|
+| `APP_ENV` | `local` | `production` | Enables encrypted/secure cookie defaults (`config/session.php`) |
+| `APP_DEBUG` | `true` | `false` | Prevents stack trace leakage |
+| `APP_KEY` | Generated locally | Fresh secret in hosting `.env` | Never commit `.env` to Git |
+| `APP_URL` | `http://localhost:8000` | `https://your-domain.com` | Used for password reset links and Sanctum stateful domains |
+| `APP_LOCALE` | `id` (enforced in `AppServiceProvider`) | `id` | Keeps UI & validation in Bahasa Indonesia |
+| `SESSION_ENCRYPT` | `false` | `true` | Encrypts session payload at rest in `sessions` |
+| `SESSION_SECURE_COOKIE` | `false` | `true` | Requires HTTPS |
+| `SANCTUM_TOKEN_EXPIRATION` | `1440` | `1440` (or shorter) | 24-hour default API token TTL |
+| `MAIL_MAILER` | `log` | `smtp` | Required so `/forgot-password` delivers real reset emails |
+| Demo Seeded Passwords | Active in `UserSeeder` | Rotate or remove demo users | Never leave demo credentials active on public hosting |
 
 ---
 
-## 4. Application Deployment
-
-### Clone the Repository
+## 3. Application Build & Setup Steps
 
 ```bash
-cd /var/www
-git clone https://github.com/<your-username>/CargoTrace.git cargotrace
-cd cargotrace
-```
+# 1. Deploy source code (without .env, vendor, or node_modules)
+git clone https://github.com/burja250180174-prog/CargoTrace.git /var/www/cargotrace
+cd /var/www/cargotrace
 
-### Install Dependencies
-
-```bash
-# PHP dependencies (no dev packages in production)
+# 2. Install production PHP dependencies
 composer install --no-dev --optimize-autoloader
 
-# Node.js dependencies (build only — not needed at runtime after build)
+# 3. Install Node packages & build Tailwind CSS v4 + Vite 8 assets into public/build/
 npm ci
-```
+npm run build
 
----
-
-## 5. Environment Configuration
-
-```bash
+# 4. Prepare production environment file (never commit this file)
 cp .env.example .env
 php artisan key:generate
-```
+# Edit .env with production DB, APP_URL=https://..., MAIL_* SMTP, SESSION_SECURE_COOKIE=true, SESSION_ENCRYPT=true
 
-Edit `/var/www/cargotrace/.env`:
-
-```dotenv
-APP_NAME=CargoTrace
-APP_ENV=production
-APP_KEY=base64:...           # Generated by php artisan key:generate
-APP_DEBUG=false
-APP_URL=https://yourdomain.com
-APP_TIMEZONE=Asia/Jakarta
-APP_LOCALE=id
-
-DB_CONNECTION=mysql
-DB_HOST=127.0.0.1
-DB_PORT=3306
-DB_DATABASE=cargotrace
-DB_USERNAME=cargotrace_user
-DB_PASSWORD=STRONG_DB_PASSWORD_HERE
-
-SESSION_DRIVER=database
-SESSION_LIFETIME=120
-SESSION_SECURE_COOKIE=true
-SESSION_ENCRYPT=true
-SESSION_DOMAIN=yourdomain.com
-
-SANCTUM_TOKEN_EXPIRATION=1440
-
-MAIL_MAILER=smtp
-MAIL_HOST=smtp.mailprovider.com
-MAIL_PORT=587
-MAIL_USERNAME=noreply@yourdomain.com
-MAIL_PASSWORD=SMTP_PASSWORD_HERE
-MAIL_ENCRYPTION=tls
-MAIL_FROM_ADDRESS=noreply@yourdomain.com
-MAIL_FROM_NAME="CargoTrace"
-
-LOG_CHANNEL=stack
-LOG_LEVEL=error
-
-CACHE_STORE=database
-QUEUE_CONNECTION=database
-
-MAP_PROVIDER=OpenStreetMap
-MAP_TILE_URL=https://tile.openstreetmap.org/{z}/{x}/{y}.png
-MAP_DEFAULT_LATITUDE=-2.5489
-MAP_DEFAULT_LONGITUDE=118.0149
-MAP_DEFAULT_ZOOM=5
-
-GEOCODING_API_URL=https://nominatim.openstreetmap.org/search
-GEOCODING_USER_AGENT="CargoTrace/1.0 (yourdomain.com)"
-
-WEATHER_API_URL=https://api.open-meteo.com/v1/forecast
-WEATHER_CACHE_TTL_MINUTES=15
-```
-
-> **Security:** Set strict file permissions on `.env`:
-> ```bash
-> chmod 600 .env
-> chown cargotrace:www-data .env
-> ```
-
----
-
-## 6. Database Setup
-
-### Create MySQL Database and User
-
-```sql
-CREATE DATABASE cargotrace CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-CREATE USER 'cargotrace_user'@'localhost' IDENTIFIED BY 'STRONG_DB_PASSWORD_HERE';
-GRANT ALL PRIVILEGES ON cargotrace.* TO 'cargotrace_user'@'localhost';
-FLUSH PRIVILEGES;
-```
-
-### Run Migrations
-
-```bash
+# 5. Run database migrations
 php artisan migrate --force
-```
 
-### (Optional) Seed Demo Data
+# 6. Optional: Seed initial Admin user / settings only (avoid demo customer passwords in public prod)
+#    Or if deploying for UAS demo evaluation: php artisan db:seed --force
 
-```bash
-# WARNING: Only use on a fresh database — this creates demo accounts
-php artisan db:seed --force
-```
-
----
-
-## 7. Frontend Assets
-
-### Build Production Assets
-
-```bash
-npm run build
-```
-
-The compiled assets are written to `public/build/`. Commit or deploy these files alongside the application.
-
-> **Note:** Node.js and npm are **not** required at runtime; only the built `public/build/` directory needs to be present.
-
----
-
-## 8. File Permissions and Storage
-
-```bash
-# Create storage symlink
+# 7. Link public storage (if public disk assets are used)
 php artisan storage:link
-
-# Set directory permissions
-sudo chown -R cargotrace:www-data /var/www/cargotrace
-sudo chmod -R 755 /var/www/cargotrace
-sudo chmod -R 775 /var/www/cargotrace/storage
-sudo chmod -R 775 /var/www/cargotrace/bootstrap/cache
 ```
 
 ---
 
-## 9. Web Server Configuration
+## 4. Storage Permissions (Linux)
 
-### Nginx Configuration
+Ensure the web server / PHP-FPM user (`www-data`) owns or has write access to `storage/` and `bootstrap/cache/`:
 
-Create `/etc/nginx/sites-available/cargotrace`:
+```bash
+chown -R www-data:www-data /var/www/cargotrace/storage /var/www/cargotrace/bootstrap/cache
+chmod -R 775 /var/www/cargotrace/storage /var/www/cargotrace/bootstrap/cache
+chmod 600 /var/www/cargotrace/.env
+```
+
+---
+
+## 5. Web Server (Nginx + HTTPS) & Trusted Proxies
+
+Configure Nginx root to `/var/www/cargotrace/public` with TLS 1.2/1.3:
 
 ```nginx
 server {
     listen 80;
-    server_name yourdomain.com www.yourdomain.com;
+    server_name your-domain.com;
     return 301 https://$host$request_uri;
 }
 
 server {
     listen 443 ssl http2;
-    server_name yourdomain.com www.yourdomain.com;
+    server_name your-domain.com;
 
     root /var/www/cargotrace/public;
     index index.php;
 
-    ssl_certificate /etc/letsencrypt/live/yourdomain.com/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/yourdomain.com/privkey.pem;
-    ssl_protocols TLSv1.2 TLSv1.3;
-    ssl_ciphers ECDHE-RSA-AES128-GCM-SHA256:ECDHE-RSA-AES256-GCM-SHA384;
-    ssl_prefer_server_ciphers on;
+    ssl_certificate /etc/letsencrypt/live/your-domain.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/your-domain.com/privkey.pem;
 
-    add_header X-Frame-Options "SAMEORIGIN";
-    add_header X-Content-Type-Options "nosniff";
-    add_header Referrer-Policy "strict-origin-when-cross-origin";
+    # CargoTrace SecurityHeaders middleware already emits X-Frame-Options: DENY,
+    # X-Content-Type-Options, Referrer-Policy, CSP nonces, and HSTS (when HTTPS).
 
     location / {
         try_files $uri $uri/ /index.php?$query_string;
     }
 
     location ~ \.php$ {
-        fastcgi_pass unix:/var/run/php/php8.3-fpm.sock;
-        fastcgi_index index.php;
+        fastcgi_pass unix:/run/php/php8.3-fpm.sock;
         fastcgi_param SCRIPT_FILENAME $realpath_root$fastcgi_script_name;
         include fastcgi_params;
     }
@@ -291,265 +115,51 @@ server {
     location ~ /\.(?!well-known).* {
         deny all;
     }
-
-    location = /favicon.ico { log_not_found off; }
-    location = /robots.txt  { log_not_found off; }
-
-    client_max_body_size 20M;
 }
 ```
 
-Enable the site:
-```bash
-sudo ln -s /etc/nginx/sites-available/cargotrace /etc/nginx/sites-enabled/
-sudo nginx -t
-sudo systemctl reload nginx
-```
+If CargoTrace runs behind a reverse proxy or load balancer (Cloudflare, AWS ALB, Nginx Proxy Manager), configure `trustProxies` in `bootstrap/app.php` (`$middleware->trustProxies(at: '...')`) so `$request->isSecure()` and rate-limiting `$request->ip()` evaluate the client protocol and IP accurately.
 
 ---
 
-## 10. HTTPS and Secure Cookies
+## 6. Mail, Queue Worker & Scheduler
 
-### Obtain SSL Certificate (Let's Encrypt)
-
-```bash
-sudo apt install certbot python3-certbot-nginx
-sudo certbot --nginx -d yourdomain.com -d www.yourdomain.com
-```
-
-Configure auto-renewal:
-```bash
-sudo systemctl enable certbot.timer
-```
-
-### Environment Settings for HTTPS
-
-Ensure in `.env`:
-```dotenv
-SESSION_SECURE_COOKIE=true
-SESSION_ENCRYPT=true
-APP_URL=https://yourdomain.com
-```
-
-### Trusted Proxies (if behind load balancer)
-
-Add to `app/Http/Middleware/TrustProxies.php`:
-```php
-protected $proxies = '*';
-protected $headers = Request::HEADER_X_FORWARDED_FOR |
-                     Request::HEADER_X_FORWARDED_HOST |
-                     Request::HEADER_X_FORWARDED_PORT |
-                     Request::HEADER_X_FORWARDED_PROTO;
-```
+- **Mail (`MAIL_MAILER=smtp`):** Configure `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM_ADDRESS` in `.env` so `POST /forgot-password` sends real reset links over TLS.
+- **Queue (`QUEUE_CONNECTION=database`):** If switching notifications or mail to queued delivery, run a Supervisor/systemd worker executing `php artisan queue:work --sleep=3 --tries=3 --max-time=3600`.
+- **Scheduler / Token Pruning:** Add a cron job for `* * * * * cd /var/www/cargotrace && php artisan schedule:run >> /dev/null 2>&1`, and periodically prune expired Sanctum tokens via `php artisan sanctum:prune-expired --hours=24`.
+- **Backfill Utility (if migrating legacy data):** `php artisan cargotrace:backfill-initial-tracking --dry-run` previews shipments missing initial `CREATED` events.
 
 ---
 
-## 11. Mail Configuration
+## 7. Laravel Production Optimization Commands
 
-CargoTrace uses mail for the Forgot Password email workflow.
-
-```dotenv
-MAIL_MAILER=smtp
-MAIL_HOST=smtp.yourprovider.com
-MAIL_PORT=587
-MAIL_USERNAME=noreply@yourdomain.com
-MAIL_PASSWORD=your_smtp_password
-MAIL_ENCRYPTION=tls
-MAIL_FROM_ADDRESS=noreply@yourdomain.com
-MAIL_FROM_NAME="CargoTrace"
-```
-
-**Supported providers:** Mailgun, Postmark, AWS SES, SendGrid, or any SMTP relay.
-
-Test mail sending:
-```bash
-php artisan tinker
-# Then:
-Mail::raw('Test', fn($m) => $m->to('test@example.com')->subject('CargoTrace Test'));
-```
-
----
-
-## 12. Queue Worker
-
-If `QUEUE_CONNECTION=database`, a queue worker must be running to process background jobs.
-
-### Create Systemd Service
-
-Create `/etc/systemd/system/cargotrace-queue.service`:
-
-```ini
-[Unit]
-Description=CargoTrace Queue Worker
-After=network.target
-
-[Service]
-User=cargotrace
-Group=www-data
-WorkingDirectory=/var/www/cargotrace
-ExecStart=/usr/bin/php artisan queue:work --sleep=3 --tries=3 --max-time=3600
-Restart=always
-RestartSec=5
-
-[Install]
-WantedBy=multi-user.target
-```
-
-Enable and start:
-```bash
-sudo systemctl enable cargotrace-queue
-sudo systemctl start cargotrace-queue
-```
-
----
-
-## 13. Task Scheduler
-
-If using scheduled tasks (e.g., token pruning), configure the cron scheduler:
+Run after finalizing `.env` and migrations:
 
 ```bash
-sudo crontab -u cargotrace -e
-```
-
-Add:
-```
-* * * * * cd /var/www/cargotrace && php artisan schedule:run >> /dev/null 2>&1
-```
-
----
-
-## 14. Laravel Optimization
-
-Run after every deployment:
-
-```bash
-# Cache configuration
-php artisan config:cache
-
-# Cache routes
-php artisan route:cache
-
-# Cache Blade views
-php artisan view:cache
-
-# Optimize autoloader
-composer dump-autoload --optimize
-
-# Prune expired Sanctum tokens (run periodically)
-php artisan sanctum:prune-expired --hours=24
-```
-
-To clear all caches (before re-caching after changes):
-```bash
-php artisan optimize:clear
-```
-
----
-
-## 15. Database Backups
-
-### Automated Daily Backup (mysqldump)
-
-Create `/usr/local/bin/cargotrace-backup.sh`:
-
-```bash
-#!/bin/bash
-BACKUP_DIR="/var/backups/cargotrace"
-DATE=$(date +%Y-%m-%d_%H-%M)
-mkdir -p "$BACKUP_DIR"
-mysqldump -u cargotrace_user -pSTRONG_DB_PASSWORD_HERE cargotrace \
-  --single-transaction --quick --lock-tables=false \
-  | gzip > "$BACKUP_DIR/cargotrace_$DATE.sql.gz"
-
-# Retain last 30 days only
-find "$BACKUP_DIR" -name "*.sql.gz" -mtime +30 -delete
-```
-
-Schedule:
-```bash
-sudo chmod +x /usr/local/bin/cargotrace-backup.sh
-sudo crontab -e
-# Add:
-# 0 2 * * * /usr/local/bin/cargotrace-backup.sh
-```
-
----
-
-## 16. Error Logging and Monitoring
-
-### Log Configuration
-
-In production `.env`:
-```dotenv
-LOG_CHANNEL=stack
-LOG_LEVEL=error
-```
-
-Log files are stored at `storage/logs/laravel.log`.
-
-### Recommended Monitoring Tools
-
-| Tool | Purpose |
-|------|---------|
-| [Sentry](https://sentry.io) | Error tracking and alerting |
-| [Laravel Telescope](https://laravel.com/docs/telescope) | Local request/query inspection (dev only) |
-| UptimeRobot / Uptime Kuma | Uptime monitoring with alerting |
-| Grafana + Prometheus | Metrics dashboards (advanced) |
-
----
-
-## 17. Post-Deployment Verification
-
-After deployment, verify:
-
-```bash
-# Check application health
-curl https://yourdomain.com/api/health
-
-# Verify migrations are up to date
-php artisan migrate:status
-
-# Check logs for errors
-tail -f storage/logs/laravel.log
-
-# Verify routes are cached
-php artisan route:list --except-vendor | head -20
-```
-
-**Manual browser checks:**
-- [ ] Login page loads at `https://yourdomain.com/login`
-- [ ] Admin dashboard accessible with admin credentials
-- [ ] Shipment list displays correctly
-- [ ] Map renders Leaflet tiles
-- [ ] Weather cards load data
-- [ ] Notifications appear in navbar
-- [ ] Forgot Password email is delivered
-- [ ] API health endpoint responds: `GET /api/health`
-- [ ] No browser console errors (CSP, mixed content)
-
----
-
-## 18. Rollback Procedure
-
-If a deployment fails:
-
-```bash
-# Roll back to previous Git commit
-git revert HEAD --no-edit
-git push
-
-# Or reset to specific commit
-git reset --hard <previous-commit-hash>
-
-# Roll back last migration batch
-php artisan migrate:rollback
-
-# Clear and rebuild caches
-php artisan optimize:clear
-composer dump-autoload --optimize
 php artisan config:cache
 php artisan route:cache
 php artisan view:cache
 ```
 
-> **Important:** Test rollback procedures in staging before relying on them in production.
+Note: clear caches cleanly before updating `.env` or routes (`php artisan optimize:clear`).
+
+---
+
+## 8. External API Notes (`config/cargotrace.php`)
+
+- Ensure outbound HTTPS (port 443) is permitted from the application server to:
+  - `https://nominatim.openstreetmap.org/search` (`GEOCODING_API_URL`)
+  - `https://api.open-meteo.com/v1/forecast` (`WEATHER_API_URL`)
+- Set a descriptive `GEOCODING_USER_AGENT` containing your domain/contact per Nominatim's usage policy.
+- If TLS CA verification fails on custom environments, configure `EXTERNAL_API_CA_BUNDLE` in `.env`.
+
+---
+
+## 9. Database Backups & Rollback Recommendations
+
+```bash
+# Non-destructive MySQL dump
+mysqldump -u cargotrace_user -p --single-transaction --quick cargotrace | gzip > cargotrace_$(date +%F).sql.gz
+```
+
+Retain daily backups off-server for at least 14–30 days. Never execute `migrate:fresh` or `db:wipe` against a live database.

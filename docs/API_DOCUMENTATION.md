@@ -1,720 +1,272 @@
-# CargoTrace API Documentation
+# CargoTrace REST API Documentation
 
-**Base URL:** `http://localhost:8000/api`  
+**Base URL:** `http://127.0.0.1:8000/api`  
 **Authentication:** Laravel Sanctum (`Authorization: Bearer <token>`)  
-**Content-Type:** `application/json`
+**Required Headers:** `Accept: application/json`, `Content-Type: application/json` (for request bodies)
+
+All endpoints are registered in `routes/api.php` and handled with standardized JSON exception formatting configured in `bootstrap/app.php`.
 
 ---
 
-## Table of Contents
+## 1. Response Envelope & Status Codes
 
-1. [Authentication](#1-authentication)
-2. [Health Check](#2-health-check)
-3. [Shipments](#3-shipments)
-4. [Tracking Events](#4-tracking-events)
-5. [Shipment Exceptions](#5-shipment-exceptions)
-6. [Map & Weather](#6-map--weather)
-7. [Carriers](#7-carriers)
-8. [Locations](#8-locations)
-9. [Pagination](#9-pagination)
-10. [Error Responses](#10-error-responses)
-11. [Rate Limiting](#11-rate-limiting)
+All CargoTrace API responses follow a consistent JSON envelope:
+
+```json
+{
+  "success": true,
+  "message": "Descriptive message.",
+  "data": {}
+}
+```
+
+Error responses use `"success": false`:
+
+| HTTP Status | Condition | Example Payload |
+|-------------|-----------|-----------------|
+| `200 OK` | Successful read, update, logout, or delete | `{ "success": true, "message": "...", "data": ... }` |
+| `201 Created` | Resource or account created | `{ "success": true, "message": "...", "data": ... }` |
+| `401 Unauthorized` | Missing/invalid/expired Sanctum token or invalid login credentials | `{ "success": false, "message": "Authentication required." }` |
+| `403 Forbidden` | Deactivated user or policy authorization failure (e.g., IDOR / wrong role) | `{ "success": false, "message": "You do not have permission to perform this action." }` |
+| `404 Not Found` | Target route model not found | `{ "success": false, "message": "Resource not found." }` |
+| `422 Unprocessable Entity` | Input validation or domain state-machine error | `{ "success": false, "message": "Validation failed.", "errors": { ... } }` |
+| `429 Too Many Requests` | Rate limit exceeded (`Retry-After` header returned) | `{ "success": false, "message": "API rate limit exceeded. Please slow down." }` |
+| `503 Service Unavailable` | External weather provider error when no stale fallback exists | `{ "success": false, "message": "...", "data": ... }` |
 
 ---
 
-## 1. Authentication
+## 2. Authentication Endpoints
 
-### POST /api/login
-
-Authenticate and receive a Sanctum bearer token.
-
-**Authentication required:** No
-
-**Request body:**
+### `GET /api/health`
+Public health check endpoint.
+- **Auth Required:** No
+- **Response (`200 OK`):**
 ```json
 {
-  "email": "admin@cargotrace.io",
-  "password": "CargoAdmin!2026",
-  "device_name": "postman"
+  "success": true,
+  "service": "CargoTrace",
+  "status": "operational",
+  "timestamp": "2026-12-01T06:50:00+00:00"
 }
 ```
 
-**Success response — 200 OK:**
+### `POST /api/register`
+Registers a new `customer` account (`role` and `is_active` cannot be elevated via payload) and issues a Sanctum bearer token.
+- **Auth Required:** No
+- **Rate Limit:** `10` requests/minute per IP (`throttle:register`)
+- **Request Body:**
+  - `name` (`string`, required, max:120)
+  - `email` (`string`, required, RFC email, max:255, unique)
+  - `company_name` (`string`, nullable, max:150)
+  - `phone` (`string`, nullable, max:40)
+  - `password` (`string`, required, confirmed, min:8, letters, mixed case, numbers)
+  - `password_confirmation` (`string`, required)
+- **Response (`201 Created`):**
 ```json
 {
-  "token": "1|AbCdEfGhIjKlMnOpQrStUvWxYz...",
-  "user": {
-    "id": 1,
-    "name": "Rafi Pratama",
-    "email": "admin@cargotrace.io",
-    "role": "admin",
-    "company_name": "CargoTrace Global HQ",
-    "is_active": true
-  }
-}
-```
-
-**Error response — 422:**
-```json
-{
-  "message": "The provided credentials are incorrect.",
-  "errors": {
-    "email": ["The provided credentials are incorrect."]
-  }
-}
-```
-
----
-
-### POST /api/register
-
-Register a new user account. Accounts are created with the `customer` role by default.
-
-**Authentication required:** No
-
-**Request body:**
-```json
-{
-  "name": "Budi Santoso",
-  "email": "budi@example.com",
-  "password": "SecurePass!123",
-  "password_confirmation": "SecurePass!123",
-  "company_name": "PT Maju Jaya",
-  "phone": "+62 21 5550 9999",
-  "device_name": "mobile"
-}
-```
-
-**Success response — 201 Created:**
-```json
-{
-  "token": "2|XxYyZzAaBbCcDdEe...",
-  "user": {
-    "id": 5,
-    "name": "Budi Santoso",
-    "email": "budi@example.com",
-    "role": "customer",
-    "company_name": "PT Maju Jaya",
-    "is_active": true
-  }
-}
-```
-
----
-
-### POST /api/logout
-
-Revoke the current bearer token.
-
-**Authentication required:** Yes
-
-**Request body:** None
-
-**Success response — 200 OK:**
-```json
-{
-  "message": "Logged out successfully."
-}
-```
-
----
-
-### GET /api/user
-
-Return the authenticated user's profile.
-
-**Authentication required:** Yes
-
-**Success response — 200 OK:**
-```json
-{
+  "success": true,
+  "message": "Customer account registered.",
   "data": {
-    "id": 1,
-    "name": "Rafi Pratama",
-    "email": "admin@cargotrace.io",
-    "role": "admin",
-    "company_name": "CargoTrace Global HQ",
-    "phone": "+62 21 5550 1001",
-    "is_active": true,
-    "created_at": "2026-11-27T08:00:00.000000Z"
+    "user": {
+      "id": 5,
+      "name": "API Customer",
+      "email": "apicustomer@example.com",
+      "role": "customer",
+      "role_label": "Pelanggan",
+      "company_name": "Demo Freight Co",
+      "phone": null,
+      "is_active": true,
+      "created_at": "2026-12-01T06:50:00+00:00"
+    },
+    "token": "1|..."
   }
 }
 ```
 
----
-
-## 2. Health Check
-
-### GET /api/health
-
-**Authentication required:** No
-
-**Success response — 200 OK:**
+### `POST /api/login`
+Authenticates an active user and returns a Sanctum token (`1440` min default TTL).
+- **Auth Required:** No
+- **Rate Limit:** `5` requests/minute per `email|IP` and `25` requests/minute per IP (`throttle:login`)
+- **Request Body:**
+  - `email` (`string`, required, email)
+  - `password` (`string`, required)
+  - `remember` (`boolean`, nullable)
+- **Response (`200 OK`):**
 ```json
 {
-  "status": "ok",
-  "timestamp": "2026-12-01T03:00:00.000000Z"
-}
-```
-
----
-
-## 3. Shipments
-
-### GET /api/shipments
-
-List shipments with optional filters and pagination.
-
-**Authentication required:** Yes  
-**Role access:** Admin and Operator see all; Customer sees own shipments only.
-
-**Query parameters:**
-
-| Parameter | Type | Description |
-|-----------|------|-------------|
-| `search` | string | Search in shipment_number, cargo_type, notes |
-| `status` | string | Filter by status: `CREATED`, `BOOKED`, `PICKED_UP`, `IN_TRANSIT`, `DELIVERED` |
-| `carrier_id` | integer | Filter by carrier |
-| `is_delayed` | boolean | Filter delayed shipments |
-| `date_from` | date | Filter by expected_departure >= date |
-| `date_to` | date | Filter by expected_departure <= date |
-| `per_page` | integer | Results per page (default: 15, max: 100) |
-| `page` | integer | Page number |
-
-**Success response — 200 OK:**
-```json
-{
-  "data": [
-    {
-      "id": 1,
-      "shipment_number": "CT-20261127-0001",
-      "customer": { "id": 3, "name": "Daniel Tanuwijaya" },
-      "carrier": { "id": 1, "carrier_name": "Garuda Freight Lines", "carrier_code": "GFL" },
-      "origin": { "id": 1, "location_name": "Pelabuhan Tanjung Priok", "city": "Jakarta", "country": "Indonesia" },
-      "destination": { "id": 2, "location_name": "Pelabuhan Belawan", "city": "Medan", "country": "Indonesia" },
-      "cargo_type": "Electronics",
-      "weight": "1500.00",
-      "volume": "12.500",
-      "current_status": "IN_TRANSIT",
-      "is_delayed": false,
-      "delay_minutes": 0,
-      "delay_severity": null,
-      "expected_departure": "2026-11-28T08:00:00.000000Z",
-      "expected_arrival": "2026-12-02T16:00:00.000000Z",
-      "estimated_arrival": "2026-12-02T16:00:00.000000Z",
-      "actual_arrival": null,
-      "created_at": "2026-11-27T10:00:00.000000Z"
-    }
-  ],
-  "links": { "first": "...", "last": "...", "prev": null, "next": "..." },
-  "meta": { "current_page": 1, "last_page": 3, "per_page": 15, "total": 42 }
-}
-```
-
----
-
-### POST /api/shipments
-
-Create a new shipment.
-
-**Authentication required:** Yes  
-**Role access:** Admin, Operator
-
-**Request body:**
-```json
-{
-  "customer_id": 3,
-  "carrier_id": 1,
-  "origin_location_id": 1,
-  "destination_location_id": 2,
-  "cargo_type": "Electronics",
-  "weight": 1500.00,
-  "volume": 12.5,
-  "expected_departure": "2026-12-05 08:00:00",
-  "expected_arrival": "2026-12-10 16:00:00",
-  "notes": "Handle with care."
-}
-```
-
-**Success response — 201 Created:** Returns full shipment resource.
-
-**Validation error — 422:**
-```json
-{
-  "message": "The cargo type field is required.",
-  "errors": {
-    "cargo_type": ["The cargo type field is required."]
-  }
-}
-```
-
----
-
-### GET /api/shipments/{id}
-
-Get full shipment details including items, latest tracking event, and ETA info.
-
-**Authentication required:** Yes  
-**Role access:** Admin/Operator (all); Customer (own shipments only → 403 otherwise)
-
-**Success response — 200 OK:** Full shipment resource with nested relations.
-
-**Error — 403 Forbidden:** Customer accessing another user's shipment.
-
-**Error — 404 Not Found:** Shipment does not exist.
-
----
-
-### PUT /api/shipments/{id}
-
-Update a shipment.
-
-**Authentication required:** Yes  
-**Role access:** Admin, Operator  
-**Note:** Shipments with status `DELIVERED` cannot be edited.
-
-**Request body:** Same fields as `POST /api/shipments` (all optional for partial updates).
-
----
-
-### DELETE /api/shipments/{id}
-
-Delete a shipment.
-
-**Authentication required:** Yes  
-**Role access:** Admin only  
-**Note:** Shipments with tracking events or exceptions cannot be deleted.
-
-**Success response — 204 No Content**
-
----
-
-### PATCH /api/shipments/{id}/eta
-
-Update estimated arrival time and recalculate delay.
-
-**Authentication required:** Yes  
-**Role access:** Admin, Operator
-
-**Request body:**
-```json
-{
-  "estimated_arrival": "2026-12-04 20:00:00",
-  "delay_reason": "Port congestion at Belawan"
-}
-```
-
-**Success response — 200 OK:**
-```json
-{
+  "success": true,
+  "message": "Authenticated successfully.",
   "data": {
-    "id": 1,
-    "estimated_arrival": "2026-12-04T20:00:00.000000Z",
-    "is_delayed": true,
-    "delay_minutes": 480,
-    "delay_severity": "MEDIUM",
-    "delay_reason": "Port congestion at Belawan"
+    "user": { "id": 2, "name": "Nadia Kusuma", "email": "operator@cargotrace.io", "role": "operator", "role_label": "Operator Logistik", "is_active": true },
+    "token": "2|..."
   }
 }
 ```
+- **Inactive Account (`403 Forbidden`):** Revokes existing access, logs `API_LOGIN_BLOCKED_INACTIVE`, returns `"Your account has been deactivated."`.
+
+### `POST /api/logout`
+Revokes the current Sanctum bearer token.
+- **Auth Required:** Yes (`auth:sanctum`, `active`)
+- **Response (`200 OK`):** `{ "success": true, "message": "Logged out successfully." }`
+
+### `GET /api/user`
+Returns the authenticated user's profile (`UserResource`).
+- **Auth Required:** Yes (`auth:sanctum`, `active`)
 
 ---
 
-## 4. Tracking Events
+## 3. Authenticated Rate Limits
 
-### GET /api/shipments/{shipment_id}/tracking
-
-List all tracking events for a shipment in chronological order.
-
-**Authentication required:** Yes  
-**Role access:** Admin/Operator (all); Customer (own only)
-
-**Success response — 200 OK:**
-```json
-{
-  "data": [
-    {
-      "id": 1,
-      "shipment_id": 1,
-      "event_type": "DEPARTURE",
-      "status": "IN_TRANSIT",
-      "status_after_event": "IN_TRANSIT",
-      "event_category": "NORMAL",
-      "occurred_at": "2026-11-28T08:30:00.000000Z",
-      "location_name": "Pelabuhan Tanjung Priok",
-      "latitude": "-6.1000000",
-      "longitude": "106.8800000",
-      "description": "Kapal berangkat dari pelabuhan asal",
-      "is_exception": false,
-      "created_by": { "id": 2, "name": "Nadia Kusuma" },
-      "created_at": "2026-11-28T08:35:00.000000Z"
-    }
-  ]
-}
-```
+All routes inside `auth:sanctum` + `active` apply `throttle:api-authenticated`:
+- **General authenticated API limit:** `120` requests/minute per authenticated user ID (or IP).
+- **`GET /api/locations/geocode`:** additionally throttled at `20` requests/minute (`throttle:20,1`).
+- **`GET /api/weather`:** additionally throttled at `30` requests/minute (`throttle:30,1`).
 
 ---
 
-### POST /api/shipments/{shipment_id}/tracking
+## 4. Shipment Endpoints
 
-Add a new tracking event.
-
-**Authentication required:** Yes  
-**Role access:** Admin, Operator
-
-**Request body:**
+### `GET /api/shipments`
+Lists shipments paginated (`15` per page by default; `per_page` accepts `10`, `25`, or `50`).
+- **Role Access:** Admin & Operator see all shipments; Customer sees only `customer_id = auth()->id()`.
+- **Query Parameters:**
+  - `q` (`string`) — search shipment number, cargo type, carrier name/code, customer name/company (non-customers)
+  - `status` (`string`) — `CREATED`, `BOOKED`, `PICKED_UP`, `IN_TRANSIT`, `DELIVERED`
+  - `carrier_id`, `origin_location_id`, `destination_location_id` (`integer`)
+  - `delay_status` (`string`) — `ALL`, `DELAYED`, `EARLY`, `ON_TIME`
+  - `date_from`, `date_to` (`date`) — filter `expected_arrival` range
+  - `sort_by` (`shipment_number`, `cargo_type`, `weight`, `expected_departure`, `expected_arrival`, `estimated_arrival`, `current_status`, `is_delayed`, `created_at`), `sort_dir` (`asc`, `desc`)
+  - `page`, `per_page` (`10`, `25`, `50`)
+- **Response (`200 OK`):**
 ```json
 {
-  "event_type": "ARRIVAL_AT_HUB",
-  "occurred_at": "2026-11-29 14:00:00",
-  "location_name": "Hub Surabaya",
-  "latitude": -7.2504,
-  "longitude": 112.7688,
-  "description": "Kargo tiba di hub transit Surabaya"
-}
-```
-
-**Validation rules:**
-- `occurred_at` must be after the last tracking event's `occurred_at`.
-- `latitude` must be between -90 and 90.
-- `longitude` must be between -180 and 180.
-
-**Success response — 201 Created:** Returns the new tracking event resource.
-
----
-
-## 5. Shipment Exceptions
-
-### GET /api/shipments/{shipment_id}/exceptions
-
-List all exceptions for a shipment.
-
-**Authentication required:** Yes  
-**Role access:** Admin/Operator (all); Customer (own only)
-
-**Success response — 200 OK:**
-```json
-{
-  "data": [
-    {
-      "id": 1,
-      "shipment_id": 1,
-      "exception_type": "CUSTOMS_HOLD",
-      "severity": "HIGH",
-      "status": "OPEN",
-      "description": "Dokumen bea cukai tidak lengkap",
-      "detected_at": "2026-11-29T16:00:00.000000Z",
-      "resolved_at": null,
-      "resolution_notes": null,
-      "reported_by": { "id": 2, "name": "Nadia Kusuma" },
-      "resolved_by": null,
-      "created_at": "2026-11-29T16:05:00.000000Z"
-    }
-  ]
-}
-```
-
----
-
-### POST /api/shipments/{shipment_id}/exceptions
-
-Report a new exception.
-
-**Authentication required:** Yes  
-**Role access:** Admin, Operator
-
-**Request body:**
-```json
-{
-  "exception_type": "CUSTOMS_HOLD",
-  "severity": "HIGH",
-  "description": "Dokumen bea cukai tidak lengkap",
-  "detected_at": "2026-11-29 16:00:00"
-}
-```
-
-**Exception types:** `CUSTOMS_HOLD`, `DAMAGE`, `LOST`, `DELAY`, `WRONG_ADDRESS`, `PORT_CONGESTION`, `DOCUMENTATION_ERROR`, `WEATHER_DELAY`, `OTHER`
-
-**Severity levels:** `LOW`, `MEDIUM`, `HIGH`, `CRITICAL`
-
----
-
-### PATCH /api/exceptions/{id}
-
-Update exception status or add resolution notes.
-
-**Authentication required:** Yes  
-**Role access:** Admin, Operator
-
-**Request body:**
-```json
-{
-  "status": "RESOLVED",
-  "resolution_notes": "Dokumen sudah dilengkapi dan kargo dilepas bea cukai"
-}
-```
-
-**Status transitions:** `OPEN → INVESTIGATING → RESOLVED`
-
----
-
-## 6. Map & Weather
-
-### GET /api/shipments/{id}/map
-
-Returns map data: origin, destination, and all tracking event coordinates.
-
-**Authentication required:** Yes
-
-**Success response — 200 OK:**
-```json
-{
-  "shipment_number": "CT-20261127-0001",
-  "origin": {
-    "name": "Pelabuhan Tanjung Priok",
-    "city": "Jakarta",
-    "latitude": -6.1,
-    "longitude": 106.88
-  },
-  "destination": {
-    "name": "Pelabuhan Belawan",
-    "city": "Medan",
-    "latitude": 3.78,
-    "longitude": 98.67
-  },
-  "current_location": {
-    "name": "Hub Surabaya",
-    "latitude": -7.2504,
-    "longitude": 112.7688,
-    "occurred_at": "2026-11-29T14:00:00.000000Z"
-  },
-  "tracking_points": [
-    {
-      "event_type": "DEPARTURE",
-      "location_name": "Pelabuhan Tanjung Priok",
-      "latitude": -6.1,
-      "longitude": 106.88,
-      "occurred_at": "2026-11-28T08:30:00.000000Z",
-      "description": "Kapal berangkat"
-    }
-  ]
-}
-```
-
----
-
-### GET /api/weather
-
-Fetch weather data for given coordinates.
-
-**Authentication required:** Yes
-
-**Query parameters:**
-
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| `lat` | float | Yes | Latitude (-90 to 90) |
-| `lon` | float | Yes | Longitude (-180 to 180) |
-
-**Success response — 200 OK:**
-```json
-{
-  "temperature": 29.4,
-  "wind_speed": 12.3,
-  "weather_code": 61,
-  "weather_description": "Hujan Lebat",
-  "latitude": -6.1,
-  "longitude": 106.88,
-  "cached": false
-}
-```
-
----
-
-### GET /api/locations/geocode
-
-Search for location coordinates by name.
-
-**Authentication required:** Yes
-
-**Query parameters:**
-
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| `q` | string | Yes | Location search query |
-| `limit` | integer | No | Max results (default: 5) |
-
-**Success response — 200 OK:**
-```json
-{
-  "results": [
-    {
-      "display_name": "Pelabuhan Tanjung Priok, Jakarta Utara, DKI Jakarta, Indonesia",
-      "latitude": "-6.1000000",
-      "longitude": "106.8800000",
-      "type": "harbour"
-    }
-  ]
-}
-```
-
----
-
-## 7. Carriers
-
-### GET /api/carriers
-
-List all active carriers.
-
-**Authentication required:** Yes  
-**Role access:** All authenticated users
-
-**Success response — 200 OK:**
-```json
-{
-  "data": [
-    {
-      "id": 1,
-      "carrier_name": "Garuda Freight Lines",
-      "carrier_code": "GFL",
-      "contact_person": "Andi Susanto",
-      "email": "ops@garudafreight.id",
-      "phone": "+62 21 5551 0001",
-      "is_active": true
-    }
-  ]
-}
-```
-
----
-
-### POST /api/carriers
-
-Create a new carrier.
-
-**Authentication required:** Yes  
-**Role access:** Admin only
-
-**Request body:**
-```json
-{
-  "carrier_name": "Nusantara Cargo Express",
-  "carrier_code": "NCE",
-  "contact_person": "Siti Rahma",
-  "email": "contact@nce.id",
-  "phone": "+62 31 5551 0010",
-  "address": "Jl. Pelabuhan No. 5, Surabaya"
-}
-```
-
----
-
-## 8. Locations
-
-### GET /api/locations
-
-List all locations.
-
-**Authentication required:** Yes
-
-**Success response — 200 OK:**
-```json
-{
-  "data": [
-    {
-      "id": 1,
-      "location_name": "Pelabuhan Tanjung Priok",
-      "city": "Jakarta",
-      "country": "Indonesia",
-      "address": "Jl. Enggano No. 1, Jakarta Utara",
-      "latitude": "-6.1000000",
-      "longitude": "106.8800000"
-    }
-  ]
-}
-```
-
----
-
-### POST /api/locations
-
-Create a new location.
-
-**Authentication required:** Yes  
-**Role access:** Admin, Operator
-
-**Request body:**
-```json
-{
-  "location_name": "Pelabuhan Makassar",
-  "city": "Makassar",
-  "country": "Indonesia",
-  "address": "Jl. Hatta No. 1, Makassar",
-  "latitude": -5.1477,
-  "longitude": 119.4327
-}
-```
-
----
-
-## 9. Pagination
-
-All list endpoints return paginated responses in this format:
-
-```json
-{
-  "data": [ ... ],
-  "links": {
-    "first": "http://localhost:8000/api/shipments?page=1",
-    "last": "http://localhost:8000/api/shipments?page=5",
-    "prev": null,
-    "next": "http://localhost:8000/api/shipments?page=2"
-  },
+  "success": true,
+  "message": "Shipments retrieved successfully.",
+  "data": [ { "id": 1, "shipment_number": "CT-2026-100001", "current_status": "IN_TRANSIT", "is_delayed": true, "delay_minutes": 840, "delay_severity": "MEDIUM" } ],
   "meta": {
     "current_page": 1,
-    "from": 1,
-    "last_page": 5,
+    "last_page": 1,
     "per_page": 15,
-    "to": 15,
-    "total": 72
+    "total": 5
   }
 }
 ```
 
+### `POST /api/shipments`
+Creates a shipment, its cargo `items`, and the initial `CREATED` tracking event.
+- **Role Access:** Admin, Operator (`ShipmentPolicy::create`)
+- **Request Body (`StoreShipmentRequest`):**
+  - `shipment_number` (`string`, nullable, max:50, unique — auto-generated if omitted)
+  - `customer_id` (`integer`, required, must exist in `users` with `role = 'customer'`)
+  - `carrier_id` (`integer`, required, exists in `carriers`)
+  - `origin_location_id` (`integer`, required, exists in `locations`)
+  - `destination_location_id` (`integer`, required, exists in `locations`, must differ from `origin_location_id`)
+  - `cargo_type` (`string`, required, max:100)
+  - `weight` (`numeric`, required, min:0.01)
+  - `volume` (`numeric`, required, min:0.001)
+  - `expected_departure` (`date`, required)
+  - `expected_arrival` (`date`, required, `after:expected_departure`)
+  - `current_status` (`string`, nullable, one of `Shipment::STATUSES`)
+  - `notes` (`string`, nullable, max:2000)
+  - `items` (`array`, required, min:1) with `item_name` (req), `description` (req), `quantity` (int min:1), `unit` (req), `weight` (nullable), `volume` (nullable)
+- **Response (`201 Created`):** Returns `{ "success": true, "message": "Shipment created successfully.", "data": ShipmentResource }`
+
+### `GET /api/shipments/{shipment}`
+Retrieves shipment details with customer, carrier, origin/destination locations, items, tracking events, and exceptions.
+- **Role Access:** Admin, Operator, or owning Customer (`ShipmentPolicy::view`; `403` for other customers).
+
+### `PUT/PATCH /api/shipments/{shipment}`
+Updates shipment metadata and synchronizes cargo `items` (`UpdateShipmentRequest`).
+- **Role Access:** Admin, Operator (`ShipmentPolicy::update`)
+- **Lifecycle Guard:** Attempting to change `current_status` here throws `422` (`"Lifecycle status transitions must be performed via POST /api/shipments/{id}/tracking."`).
+
+### `PATCH /api/shipments/{shipment}/eta`
+Updates `estimated_arrival`, recomputes `delay_status`, `is_delayed`, `delay_minutes`, and `delay_severity` against `EtaService`, writes `eta_updated_at`/`eta_updated_by`, triggers delayed stakeholder notifications when newly delayed, and records `SHIPMENT_ETA_UPDATED`.
+- **Role Access:** Admin, Operator (`UpdateEtaRequest`)
+- **Request Body:**
+  - `estimated_arrival` (`date`, required)
+  - `delay_reason` (`string`, nullable, max:1000)
+
+### `DELETE /api/shipments/{shipment}`
+Deletes a shipment and records `SHIPMENT_DELETED` in `audit_logs`.
+- **Role Access:** Admin only (`ShipmentPolicy::delete`)
+- **Response (`200 OK`):** `{ "success": true, "message": "Shipment deleted successfully." }`
+
 ---
 
-## 10. Error Responses
+## 5. Tracking Event Endpoints
 
-| HTTP Status | Meaning |
-|-------------|---------|
-| `200 OK` | Request succeeded |
-| `201 Created` | Resource created |
-| `204 No Content` | Delete succeeded |
-| `401 Unauthorized` | Missing or invalid token |
-| `403 Forbidden` | Insufficient role or IDOR violation |
-| `404 Not Found` | Resource does not exist |
-| `422 Unprocessable Entity` | Validation failure |
-| `429 Too Many Requests` | Rate limit exceeded |
-| `500 Internal Server Error` | Unexpected server error |
+### `GET /api/shipments/{shipment}/tracking`
+Returns chronological tracking events (`TrackingEventResource`) for a shipment.
+- **Role Access:** Policy (`view` shipment — customers restricted to own shipments).
 
-**Standard error format:**
-```json
-{
-  "message": "Human-readable error description.",
-  "errors": {
-    "field_name": ["Specific validation error message."]
-  }
-}
-```
+### `POST /api/shipments/{shipment}/tracking`
+Appends an immutable tracking event and updates shipment status when transitioning forward.
+- **Role Access:** Admin, Operator (`StoreTrackingEventRequest`)
+- **Request Body:**
+  - `status` (`string`, required — aliases `status_after_event`; must follow `CREATED → BOOKED → PICKED_UP → IN_TRANSIT → DELIVERED`)
+  - `event_category` (`string`, `NORMAL` or `EXCEPTION`; defaults from `is_exception` if omitted)
+  - `event_type` (`string`, nullable, one of `SHIPMENT_CREATED`, `CARRIER_BOOKED`, `CARGO_PICKED_UP`, `IN_TRANSIT_UPDATE`, `HUB_ARRIVAL`, `HUB_DEPARTURE`, `CUSTOMS_CLEARANCE`, `DELIVERED`, `EXCEPTION_REPORTED`)
+  - `occurred_at` (`date`, required — cannot be earlier than the previous latest event)
+  - `location_id` (`integer`, nullable, exists in `locations`)
+  - `location_name` (`string`, nullable, max:150)
+  - `latitude` (`numeric`, `-90..90`, required with `longitude`)
+  - `longitude` (`numeric`, `-180..180`, required with `latitude`)
+  - `description` (`string`, required, max:1500)
+  - `is_exception` (`boolean`, nullable)
+- **Response (`201 Created`):** Returns `{ "success": true, "message": "Tracking event logged successfully.", "data": TrackingEventResource }`.
 
 ---
 
-## 11. Rate Limiting
+## 6. Map, Geocoding & Weather Endpoints
 
-| Endpoint Group | Limit | Window |
-|----------------|-------|--------|
-| `POST /api/login` | 5 requests | Per minute, per IP |
-| `POST /api/register` | 10 requests | Per minute, per IP |
-| All authenticated API routes | 60 requests | Per minute, per user |
+### `GET /api/shipments/{shipment}/map`
+Builds GIS route data (`origin`, `destination`, `tracking_points`, `location_panel_points`, `route_polyline`, `map_config`).
+- **Role Access:** Policy (`view` shipment).
 
-When rate limited, the API returns `429 Too Many Requests` with a `Retry-After` header indicating when requests may resume.
+### `GET /api/locations/geocode`
+Queries OpenStreetMap Nominatim coordinates server-side with caching and rate throttling (`20/min`).
+- **Role Access:** Admin, Operator (`LocationPolicy::viewAny`)
+- **Query Parameters:** `query` (`string`, required, min:2, max:200), `limit` (`integer`, nullable, 1..10)
+- **Response (`200 OK`):** `{ "success": true, "message": "Geocoding results retrieved successfully.", "data": { "results": [...] } }` (`422` if geocoding fails or yields no valid coordinates).
+
+### `GET /api/weather`
+Retrieves Open-Meteo current weather telemetry (`WeatherService`) with 15-minute cache and `30/min` throttling.
+- **Role Access:** Any active authenticated user (`admin`, `operator`, `customer`)
+- **Query Parameters:** `latitude` (`required`, `-90..90`), `longitude` (`required`, `-180..180`), `location_name`, `city`, `country`, `force` (`boolean`)
+- **Response (`200 OK` / `503`):** `{ "success": true, "message": "Weather data retrieved successfully.", "data": { ... } }`
+
+---
+
+## 7. Exception Endpoints
+
+### `GET /api/shipments/{shipment}/exceptions`
+Lists exceptions for a shipment.
+- **Role Access:** Policy (`view` shipment).
+
+### `POST /api/shipments/{shipment}/exceptions`
+Reports a new exception (default status `OPEN`), logs an `EXCEPTION` tracking timeline entry unless `log_tracking_event=false`, notifies stakeholders, and writes `EXCEPTION_CREATED`.
+- **Role Access:** Admin, Operator (`StoreExceptionRequest`)
+- **Request Body:**
+  - `exception_type` (`string`, required): `CUSTOMS_HOLD`, `WEATHER_DELAY`, `PORT_CONGESTION`, `DAMAGED`, `MISROUTED`, `DOCUMENTATION_ISSUE`
+  - `severity` (`string`, required): `LOW`, `MEDIUM`, `HIGH`
+  - `description` (`string`, required, max:2000)
+  - `detected_at` (`date`, nullable)
+  - `log_tracking_event` (`boolean`, nullable)
+- **Response (`201 Created`):** `ShipmentExceptionResource`
+
+### `PATCH /api/exceptions/{exception}`
+Updates exception status (`OPEN`, `INVESTIGATING`, `RESOLVED`) and `resolution_notes`.
+- **Role Access:** Admin, Operator (`UpdateExceptionRequest`)
+
+---
+
+## 8. Carrier & Location Endpoints
+
+### `GET /api/carriers` & `POST /api/carriers`
+- `GET /api/carriers`: Paginated carrier list (Admin, Operator via `CarrierPolicy::viewAny`).
+- `POST /api/carriers`: Admin only (`CarrierPolicy::create`). Requires `carrier_name`, unique `carrier_code`, `contact_person`, `email`, `phone`, `address`, optional `description`, `is_active` (`boolean`).
+
+### `GET /api/locations` & `POST /api/locations`
+- `GET /api/locations`: Paginated location list (Admin, Operator via `LocationPolicy::viewAny`).
+- `POST /api/locations`: Admin only (`LocationPolicy::create`). Requires `location_name`, `city`, `country`, `address`, `latitude` (`-90..90`), `longitude` (`-180..180`), optional `description`.

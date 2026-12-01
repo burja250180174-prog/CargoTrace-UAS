@@ -1,191 +1,80 @@
-# CargoTrace System Architecture
+# CargoTrace Architecture Overview
 
-**Version:** Phase 7.2  
-**Framework:** Laravel 13 (PHP 8.3)  
-**Database:** MySQL 8  
-**Frontend:** Blade + Tailwind CSS + Leaflet.js + Chart.js
-
-For detailed diagrams and flow charts, see [`SYSTEM_ARCHITECTURE.md`](SYSTEM_ARCHITECTURE.md).
+This document describes the implemented software architecture of **CargoTrace**, verified against the Laravel 13 source tree in `D:\Projects\CargoTrace`.
 
 ---
 
-## 1. Overall Architecture
+## 1. Architectural Pattern
 
-CargoTrace follows the **MVC + Service Layer** pattern:
+CargoTrace implements an **MVC + Policy + Service Layer** architecture on top of Laravel 13 (PHP 8.3) and MySQL 8:
 
-```
-Client (Browser / API Client)
-    ↓ HTTPS
-Nginx (TLS termination, proxy)
-    ↓
-PHP-FPM (Laravel Application)
-    ↓
-Routes → Middleware → Form Requests → Controllers → Policies → Services → Models
-    ↓
-MySQL 8 Database
-    ↓
-External APIs (Nominatim, Open-Meteo)
-```
+- **Thin Controllers** delegate validation to `FormRequest` classes, access control to Middleware/Policies/Gates, and multi-step transactional business operations to dedicated **Service** classes.
+- **Role Isolation** restricts Customers to their own records (`customer_id`), Operators to operational shipment/tracking/exception workflows, and Administrators to full governance (user provisioning, carriers, locations, delay threshold settings, audit logs, shipment deletion).
+- **Bahasa Indonesia Runtime Locale** is enforced globally via `App::setLocale('id')` and `Carbon::setLocale('id')` in `AppServiceProvider::boot()`, while codebase identifiers and technical docs remain in English.
 
 ---
 
-## 2. Application Layers
+## 2. Application Layers & Responsibilities
 
-### Routing (`routes/`)
-- `routes/web.php` — Session-authenticated web routes with CSRF protection.
-- `routes/api.php` — Sanctum-authenticated REST API routes.
-
-### Middleware (`app/Http/Middleware/`)
-| Middleware | Purpose |
-|-----------|---------|
-| `EnsureUserIsActive` | Rejects login for `is_active = false` accounts |
-| `EnsureUserHasRole` | Enforces `admin`, `operator`, or `customer` role gate |
-| `SecurityHeaders` | Injects CSP nonce, HSTS, X-Frame-Options, X-Content-Type-Options, Referrer-Policy |
-
-### Form Requests (`app/Http/Requests/`)
-Input validation and coarse-grained authorization before the controller receives the request.
-
-### Controllers (`app/Http/Controllers/`)
-- `Admin/` — Admin-only: users, audit logs, system settings.
-- `Api/` — REST API endpoints returning JSON resources.
-- `Auth/` — Login, register, forgot password, password change.
-- `Customer/` — Customer dashboard.
-- `Operator/` — Operator dashboard.
-- Root level: Shipments, Carriers, Locations, TrackingEvents, Exceptions, Notifications, Weather, Geocode, Maps, Analytics.
-
-### Policies (`app/Policies/`)
-Fine-grained RBAC and customer data isolation (IDOR prevention):
-- `ShipmentPolicy` — Customers may only view their own shipments.
-- `TrackingEventPolicy` — Only Admin/Operator create events.
-- `ShipmentExceptionPolicy` — Only Admin/Operator create/update exceptions.
-- `CarrierPolicy`, `LocationPolicy`, `UserPolicy`.
-
-### Service Layer (`app/Services/`)
-| Service | Responsibility |
-|---------|---------------|
-| `ShipmentService` | Create/update shipments, lifecycle transitions |
-| `ShipmentTrackingService` | Add tracking events with chronological validation |
-| `EtaService` | Calculate delay minutes, classify severity against SystemSettings thresholds |
-| `ExceptionService` | Create and resolve shipment exceptions |
-| `NotificationService` | Deduplication via `event_key`, write `AppNotification` records |
-| `AuditLogService` | Write immutable audit records (no credentials stored) |
-| `ShipmentMapService` | Assemble origin/destination/checkpoint coordinates for Leaflet |
-| `GeocodingService` | Forward geocoding via Nominatim (HTTP client with User-Agent) |
-| `WeatherService` | Fetch weather from Open-Meteo with 15-minute cache |
-| `ExternalApiService` | Shared HTTP client configuration, timeout, CA bundle, error handling |
-
-### Models (`app/Models/`)
-Eloquent ORM with explicit `$fillable`, defined relationships, and no mass-assignment vulnerabilities.
-
-### Support (`app/Support/`)
-- `SecurityHelper` — `passwordRule()` (strength policy), `revokeAllAccess()` (session + token revocation).
-- `CargoLabels` — Human-readable label mapping for status codes and event types.
+| Layer | Directory / Files | Responsibility |
+|-------|-------------------|----------------|
+| **Routing** | `routes/web.php`, `routes/api.php`, `bootstrap/app.php` | Defines 99 web, auth, dashboard, operational, and REST API routes; maps JSON exception envelopes for `api/*` |
+| **Middleware** | `SecurityHeaders`, `EnsureUserIsActive`, `EnsureUserHasRole`, `RateLimiter` | Enforces security headers & per-request CSP nonces, active user checks, role checks (`role:*`), and throttling |
+| **Form Requests** | `app/Http/Requests/*` | Pre-controller input normalization, validation rules, and resource authorization (`authorize()`) |
+| **Policies & Gates** | `app/Policies/*`, `AppServiceProvider` | Object-level RBAC & customer IDOR protection across shipments, tracking events, exceptions, carriers, locations, users |
+| **Controllers** | `app/Http/Controllers/*`, `Admin/*`, `Api/*`, `Auth/*` | Coordinates HTTP responses (Blade views, redirects, JSON resources) without housing heavy domain logic |
+| **Services** | `app/Services/*` | Encapsulates atomic DB transactions (`DB::transaction`, `lockForUpdate`), ETA scoring, notifications, audit logs, GIS map prep, geocoding, weather |
+| **API Resources** | `app/Http/Resources/*` | Shapes consistent JSON output for Sanctum API endpoints |
+| **Support Helpers** | `SecurityHelper`, `CargoLabels` | Shared password complexity rules, LIKE wildcard sanitization, session/token revocation, Indonesian label mapping |
+| **Models** | `app/Models/*` | Eloquent ORM models with explicit `#[Fillable]` / `#[Hidden]`, casts, lifecycle state constants, relationships |
+| **Views & Assets** | `resources/views/*`, `resources/js/app.js`, `resources/css/app.css` | Dark-navy Blade UI components compiled with Vite 8 + Tailwind CSS v4 + Chart.js + Leaflet.js |
 
 ---
 
-## 3. Authentication and Authorization
+## 3. Authentication & Authorization Architecture
 
-### Web (Session)
-- POST `/login` → `LoginController` → creates PHP session in `sessions` table.
-- Middleware chain: `auth` → `EnsureUserIsActive` → `EnsureUserHasRole`.
-- CSRF token verified on every POST/PUT/PATCH/DELETE.
+### Web Authentication (`web` session guard)
+- Login/Registration (`LoginController`, `RegisterController`): normalized lowercase email, strong password validation on registration, session regeneration on login/logout, audit log recording (`LOGIN_FAILED`, `LOGIN_BLOCKED_INACTIVE`, `USER_UPDATED`, etc.).
+- Password Recovery (`ForgotPasswordController`): rate-limited `POST /forgot-password` and `POST /reset-password` backed by `password_reset_tokens` (60-minute expiry), `SecurityHelper::passwordRule()`, `SecurityHelper::revokeAllAccess($user)`, and `PASSWORD_RESET` audit logging.
+- Self-Service Password Change (`PasswordSettingsController`): shared route `GET/PUT /settings/password` available to all active authenticated roles (`admin`, `operator`, `customer`); validates current password (`current_password`), enforces difference and complexity (`UpdatePasswordRequest`), atomically updates password inside `DB::transaction`, calls `SecurityHelper::revokeTokensAndOtherSessions($user, $oldSessionId)`, writes `PASSWORD_CHANGED` audit log, and regenerates session ID + CSRF token while preserving the current browser login.
 
-### API (Sanctum)
-- POST `/api/login` → returns opaque token stored (hashed) in `personal_access_tokens`.
-- Bearer token verified by `auth:sanctum` middleware on every API request.
-- Token expiry: 1440 minutes (configurable via `SANCTUM_TOKEN_EXPIRATION`).
+### API Authentication (`auth:sanctum`)
+- Stateless bearer tokens issued via `POST /api/login` or `POST /api/register`, stored hashed in `personal_access_tokens`, expiring in `1440` minutes (`config/sanctum.php`).
+- Middleware stack `['auth:sanctum', 'active', 'throttle:api-authenticated']` ensures deactivated users cannot call protected API endpoints.
 
-### Password Reset
-- POST `/forgot-password` → generates token, hashes it, emails raw token link.
-- GET `/reset-password/{token}` → validates token, presents form.
-- POST `/reset-password` → verifies hash, updates password, revokes all sessions and tokens.
-
-### Self-Service Password Change
-- GET/PUT `/settings/password` → requires current-password verification.
-- Revokes all other sessions and tokens on success; preserves current session.
-- Rate limited: 5 attempts per minute per user.
+### Security Headers & CSP (`SecurityHeaders`)
+Appended globally in `bootstrap/app.php`:
+- Security headers: `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`, `Cross-Origin-Opener-Policy: same-origin`, `X-Permitted-Cross-Domain-Policies: none`, `Strict-Transport-Security` (HTTPS only).
+- Web CSP: generates per-request CSP nonce via `Vite::useCspNonce()` for `script-src 'self' 'nonce-{nonce}'`, `img-src 'self' data: https://tile.openstreetmap.org https://*.tile.openstreetmap.org`, `frame-ancestors 'none'`, `object-src 'none'`.
+- API CSP: `default-src 'none'; frame-ancestors 'none'` + `Cache-Control: no-store, private`.
 
 ---
 
-## 4. Business Services
+## 4. Core Business Services
 
-### Delay Classification Logic
-```
-delay_minutes = estimated_arrival - expected_arrival (in minutes)
-if delay_minutes < 0:                     → is_delayed=false, severity=NULL
-if delay_minutes < LOW_THRESHOLD:         → is_delayed=false, severity=NULL
-if LOW_THRESHOLD ≤ delay_minutes < MED:  → is_delayed=true, severity=LOW
-if MED_THRESHOLD ≤ delay_minutes < HIGH: → is_delayed=true, severity=MEDIUM
-if delay_minutes ≥ HIGH_THRESHOLD:       → is_delayed=true, severity=HIGH
-```
-Thresholds are read from `system_settings` table (configurable by Admin).
-
-### Shipment Lifecycle Validation
-Tracking events may only transition the shipment status **forward**:
-`CREATED → BOOKED → PICKED_UP → IN_TRANSIT → DELIVERED`
-Reverse transitions are rejected with a 422 validation error.
-
-### Notification Deduplication
-Each notification has an `event_key` (e.g., `shipment.42.status.IN_TRANSIT`). The `UNIQUE(user_id, event_key)` constraint prevents duplicate notifications for the same event.
+- **`ShipmentService`:** Role-scoped filtering, sanitized `LIKE` search, sorting, pagination (`10`, `25`, `50`), transactional creation/updates of shipments + `shipment_items`, and automatic creation of the initial `CREATED` tracking event.
+- **`ShipmentTrackingService`:** Forward-only status validation (`Shipment::ALLOWED_TRANSITIONS`), row locking via `lockForUpdate()`, chronological timestamp checks (`occurred_at >= latestEvent.occurred_at`), `actual_arrival` assignment upon `DELIVERED`, stakeholder notification dispatch, and `recordExceptionEvent()`.
+- **`EtaService`:** Evaluates `estimated_arrival - expected_arrival` (`EARLY`, `ON_TIME`, `DELAYED`) using `SystemSetting` keys `delay_low_max_hours` (default `6`) and `delay_medium_max_hours` (default `24`) to classify `LOW`, `MEDIUM`, or `HIGH` severity.
+- **`ExceptionService`:** Transactional creation and resolution (`OPEN`, `INVESTIGATING`, `RESOLVED`), automatic `EXCEPTION` timeline logging, stakeholder notifications, and `AuditLogService` entries.
+- **`DashboardService`:** Role-scoped KPI aggregation, period presets (`all`, `today`, `7_days`, `30_days`, `this_month`, `last_month`, `custom`) in `Asia/Jakarta` timezone, versioned caching invalidated after DB commit in `AppServiceProvider`.
+- **`AuditLogService`:** Writes append-only `audit_logs` records (`user_id`, `action`, `entity_type`, `entity_id`, `description`, `ip_address`, `created_at`) without storing sensitive credentials.
 
 ---
 
 ## 5. External Service Integrations
 
-| Service | Protocol | Auth | Cache | Fallback |
-|---------|---------|------|-------|---------|
-| OpenStreetMap Tiles | HTTPS | None | Browser cache | Show static placeholder |
-| Nominatim Geocoding | HTTPS GET | None (User-Agent required) | No server cache | Return empty results |
-| Open-Meteo Weather | HTTPS GET | None | 15-min database cache | Show "unavailable" message |
-| SMTP Mail | SMTP | Credentials | No | Log to `laravel.log` |
+- **`Concerns\ResolvesExternalHttp`:** Shared trait configuring HTTP timeouts (`connect_timeout = 3s`, `timeout = 8s`) and optional `EXTERNAL_API_CA_BUNDLE` certificate bundle support (`composer/ca-bundle`).
+- **`GeocodingService`:** Server-side Nominatim search (`/search?format=json&addressdetails=1`) with custom `User-Agent`, 1-second pacing (`enforceNominatimRateLimit()`), and 30-minute result caching. Admin must explicitly confirm geocoded coordinates via `PATCH /locations/{location}/geocode-confirm`.
+- **`WeatherService`:** Server-side Open-Meteo `/v1/forecast` client requesting current atmospheric metrics, caching fresh payloads for `15` minutes (`cargotrace.weather.fresh.v2.*`) and serving stale fallback cache on upstream failure. Weather telemetry is strictly informational and never alters ETA calculations.
+- **`ShipmentMapService`:** Builds Leaflet marker points (`ORIGIN`, `TRACKING_POINT`, `EXCEPTION`, `CURRENT_LOCATION`, `DESTINATION`), route polyline coordinates, and weather context cards.
 
 ---
 
 ## 6. Notification Architecture
 
-The in-app notification system uses database polling (not WebSockets):
+1. **Creation & Deduplication (`NotificationService`):** Operational events (status changes, deliveries, newly detected ETA delays, created/resolved exceptions) call `notifyShipmentStakeholders()`, targeting the owning Customer, active Administrators, and the shipment's creating Operator (or all active Operators if created by an Admin), excluding the acting user (`$excludeActorId`). `UNIQUE (user_id, event_key)` prevents duplicate alerts.
+2. **Initial SSR Hydration:** `AppServiceProvider` attaches a View Composer to `components.navbar` injecting `$unreadCount` and the 8 most recent `AppNotification` items.
+3. **Near-Real-Time Polling & Toast Stack (`resources/js/app.js`):** When logged in and the browser tab is visible, JS polls `GET /notifications/feed` every `15000 ms` (`throttle:60,1`), updates navbar badges and dropdown items, displays dismissible toast cards for newly arrived notifications, and optionally plays a Web Audio chime (strictly muted by default).
+4. **Notification Center (`/notifications`):** Full paginated inbox with read/unread/type filters, today/yesterday/earlier date grouping in `Asia/Jakarta`, single/bulk mark-as-read, mark-as-unread, and read cleanup actions.
 
-1. **Write path:** `NotificationService::create()` inserts into `notifications` table with `event_key` deduplication.
-2. **Read path:** JavaScript polls `GET /notifications/feed` every 15 seconds.
-3. **Delivery:** Navbar dropdown badge + toast stack on new notifications.
-4. **Management:** Notification Center (`/notifications`) — mark read/unread, delete.
-
----
-
-## 7. Frontend Architecture
-
-| Component | Technology |
-|-----------|-----------|
-| Template engine | Laravel Blade |
-| CSS framework | Tailwind CSS v3 |
-| Asset bundler | Vite 6 |
-| Map rendering | Leaflet.js v1.9 + OpenStreetMap tiles |
-| Charts | Chart.js v4 |
-| Notifications | Vanilla JS polling (15-second interval) |
-| Form validation | Server-side (Form Requests) + inline Blade error display |
-| CSP | Per-request `nonce-{random}` injected by `SecurityHeaders` middleware |
-
----
-
-## 8. Database Schema Overview
-
-| Table | Description |
-|-------|-------------|
-| `users` | All roles: admin, operator, customer |
-| `password_reset_tokens` | Forgot Password tokens (SHA-256 hashed) |
-| `sessions` | Web session storage (database driver) |
-| `carriers` | Freight carrier master data |
-| `locations` | Port/hub/warehouse master data with coordinates |
-| `shipments` | Core shipment records with ETA and delay fields |
-| `shipment_items` | Cargo line items within a shipment |
-| `tracking_events` | Chronological, append-only movement log |
-| `shipment_exceptions` | Operational exception records |
-| `notifications` | In-app notifications with event_key deduplication |
-| `audit_logs` | Immutable security and operation audit trail |
-| `system_settings` | Admin-configurable application parameters |
-| `personal_access_tokens` | Sanctum API token storage |
-| `cache` | Laravel database cache store |
-| `jobs` | Laravel queue job storage |
-
-For the full ERD, see [`ERD.md`](ERD.md).  
-For the full Data Dictionary, see [`DATA_DICTIONARY.md`](DATA_DICTIONARY.md).
+For end-to-end Mermaid diagrams, see [`SYSTEM_ARCHITECTURE.md`](SYSTEM_ARCHITECTURE.md).
