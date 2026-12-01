@@ -142,7 +142,7 @@ class ExceptionController extends Controller
 
         return view('exceptions.show', [
             'exception' => $exception,
-            'statuses' => ShipmentException::STATUSES,
+            'statuses' => ShipmentException::ALLOWED_TRANSITIONS[$exception->status] ?? ShipmentException::STATUSES,
         ]);
     }
 
@@ -154,7 +154,7 @@ class ExceptionController extends Controller
 
         return view('exceptions.edit', [
             'exception' => $exception,
-            'statuses' => ShipmentException::STATUSES,
+            'statuses' => ShipmentException::ALLOWED_TRANSITIONS[$exception->status] ?? ShipmentException::STATUSES,
         ]);
     }
 

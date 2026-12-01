@@ -152,8 +152,8 @@ CargoTrace was developed across Phases 1–8 as a comprehensive logistics tracki
 
 ```bash
 # 1. Clone the repository
-git clone https://github.com/burja250180174-prog/CargoTrace.git
-cd CargoTrace
+git clone https://github.com/burja250180174-prog/CargoTrace-UAS.git
+cd CargoTrace-UAS
 
 # 2. Install PHP dependencies
 composer install
@@ -441,7 +441,7 @@ See [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) for the complete server provision
 
 - **Project Name:** CargoTrace — Global Shipment Visibility & Tracking Platform
 - **Project Directory:** `D:\Projects\CargoTrace`
-- **Target GitHub Repository:** `https://github.com/burja250180174-prog/CargoTrace.git`
+- **Target GitHub Repository:** `https://github.com/burja250180174-prog/CargoTrace-UAS.git`
 - **Documentation & Diagrams:**
   - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
   - [`docs/SYSTEM_ARCHITECTURE.md`](docs/SYSTEM_ARCHITECTURE.md)

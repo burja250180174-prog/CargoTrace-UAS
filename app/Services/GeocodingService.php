@@ -124,10 +124,11 @@ class GeocodingService
                 $address = is_array($row['address'] ?? null) ? $row['address'] : [];
                 $displayName = (string) ($row['display_name'] ?? $clean);
                 $shortName = trim(explode(',', $displayName)[0] ?? $clean);
+                $rawName = trim((string) ($row['name'] ?? ''));
 
                 $normalized[] = [
                     'display_name' => $displayName,
-                    'location_name' => (string) ($row['name'] ?? $shortName),
+                    'location_name' => $rawName !== '' ? $rawName : $shortName,
                     'formatted_address' => $displayName,
                     'city' => $address['city'] ?? $address['town'] ?? $address['village'] ?? $address['state'] ?? null,
                     'country' => $address['country'] ?? null,

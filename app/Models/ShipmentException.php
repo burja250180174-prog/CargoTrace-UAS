@@ -47,6 +47,22 @@ class ShipmentException extends Model
         self::STATUS_RESOLVED,
     ];
 
+    /**
+     * Valid status transitions per exception lifecycle state.
+     *
+     * @var array<string, list<string>>
+     */
+    public const ALLOWED_TRANSITIONS = [
+        self::STATUS_OPEN => [self::STATUS_OPEN, self::STATUS_INVESTIGATING, self::STATUS_RESOLVED],
+        self::STATUS_INVESTIGATING => [self::STATUS_INVESTIGATING, self::STATUS_RESOLVED],
+        self::STATUS_RESOLVED => [self::STATUS_RESOLVED],
+    ];
+
+    public function canTransitionTo(string $targetStatus): bool
+    {
+        return in_array($targetStatus, self::ALLOWED_TRANSITIONS[$this->status] ?? [], true);
+    }
+
     protected function casts(): array
     {
         return [

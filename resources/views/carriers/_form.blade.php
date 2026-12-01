@@ -46,6 +46,7 @@
 
         <div class="flex items-center pt-6">
             <label class="inline-flex items-center gap-2.5 text-xs font-medium text-slate-200">
+                <input type="hidden" name="is_active" value="0">
                 <input type="checkbox" name="is_active" value="1" @checked(old('is_active', $isEdit ? $carrier->is_active : true)) class="h-4 w-4 rounded border-slate-700 bg-[#0B1220] text-[#2563EB] focus:ring-[#38BDF8]">
                 <span>Pengangkut Aktif (tersedia untuk pengiriman baru)</span>
             </label>

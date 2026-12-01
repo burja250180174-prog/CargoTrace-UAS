@@ -128,11 +128,13 @@ class Phase7SecurityAndReliabilityTest extends TestCase
         ])->assertStatus(429)
             ->assertJsonPath('success', false);
 
-        // Forgot-password endpoint enforces rate limit
+        // Forgot-password endpoint enforces rate limit while preserving generic anti-enumeration response
         for ($i = 0; $i < 5; $i++) {
             $this->post('/forgot-password', [
                 'email' => 'reset.throttle@cargotrace.test',
-            ])->assertSessionHasErrors('email');
+            ])->assertRedirect()
+                ->assertSessionHas('status', 'Jika alamat email terdaftar, tautan pengaturan ulang kata sandi akan dikirimkan.')
+                ->assertSessionHasNoErrors();
         }
 
         $this->post('/forgot-password', [

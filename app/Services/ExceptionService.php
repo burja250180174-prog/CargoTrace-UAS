@@ -8,6 +8,7 @@ use App\Models\ShipmentException;
 use App\Models\User;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class ExceptionService
 {
@@ -84,6 +85,13 @@ class ExceptionService
 
             $previousStatus = $lockedException->status;
             $newStatus = $data['status'];
+
+            if (! $lockedException->canTransitionTo($newStatus)) {
+                $allowed = implode(', ', ShipmentException::ALLOWED_TRANSITIONS[$previousStatus] ?? []);
+                throw ValidationException::withMessages([
+                    'status' => "Transisi status kendala tidak valid dari {$previousStatus} ke {$newStatus}. Status yang diizinkan: {$allowed}.",
+                ]);
+            }
 
             $updates = [
                 'status' => $newStatus,

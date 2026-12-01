@@ -76,7 +76,7 @@ class ShipmentController extends Controller
             'originLocation',
             'destinationLocation',
             'items',
-            'trackingEvents',
+            'trackingEvents.location',
             'exceptions',
         ]);
 

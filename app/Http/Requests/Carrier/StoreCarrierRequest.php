@@ -22,7 +22,7 @@ class StoreCarrierRequest extends FormRequest
         }
 
         $this->merge([
-            'is_active' => $this->boolean('is_active'),
+            'is_active' => $this->has('is_active') ? $this->boolean('is_active') : true,
         ]);
     }
 

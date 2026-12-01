@@ -99,9 +99,20 @@ class TrackingEventController extends Controller
             ->orderByDesc('created_at')
             ->get();
 
+        $requestedShipmentId = $request->query('shipment_id');
+        $selectedTerminalShipment = null;
+
+        if ($requestedShipmentId !== null && $requestedShipmentId !== '') {
+            $candidate = Shipment::find((int) $requestedShipmentId);
+            if ($candidate && $candidate->isTerminal()) {
+                $selectedTerminalShipment = $candidate;
+            }
+        }
+
         return view('tracking.create', [
             'shipments' => $shipments,
-            'selectedShipmentId' => $request->query('shipment_id'),
+            'selectedShipmentId' => $requestedShipmentId,
+            'selectedTerminalShipment' => $selectedTerminalShipment,
             'locations' => Location::orderBy('location_name')->get(),
             'statuses' => Shipment::STATUSES,
             'categories' => TrackingEvent::CATEGORIES,

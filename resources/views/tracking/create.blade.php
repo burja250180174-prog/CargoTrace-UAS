@@ -5,6 +5,23 @@
             <a href="{{ route('tracking-events.index') }}" class="ct-btn-secondary text-xs">Kembali ke Daftar</a>
         </div>
 
+        @php
+            $effectiveShipmentId = old('shipment_id', $selectedShipmentId);
+            $activeShipment = $shipments->firstWhere('id', (int) $effectiveShipmentId);
+            $initialAllowedStatuses = $activeShipment
+                ? ($allowedTransitions[$activeShipment->current_status] ?? [])
+                : [];
+            $statusLabels = collect($statuses)
+                ->mapWithKeys(fn (string $st): array => [$st => \App\Support\CargoLabels::shipmentStatus($st)])
+                ->all();
+        @endphp
+
+        @if (! empty($selectedTerminalShipment))
+            <div id="ct-terminal-shipment-notice" class="rounded-lg border border-amber-500/30 bg-amber-500/10 p-4 text-xs text-amber-200">
+                Pengiriman <span class="font-mono font-semibold">{{ $selectedTerminalShipment->shipment_number }}</span> sudah berstatus Terkirim (status akhir). Tidak ada status lanjutan yang tersedia.
+            </div>
+        @endif
+
         <form method="POST" action="{{ route('tracking-events.store') }}" class="ct-surface-card p-6 space-y-5" data-loading-form>
             @csrf
 
@@ -16,7 +33,7 @@
                         @foreach ($shipments as $s)
                             <option value="{{ $s->id }}"
                                     data-current-status="{{ $s->current_status }}"
-                                    @selected((string) old('shipment_id', $selectedShipmentId) === (string) $s->id)>
+                                    @selected((string) $effectiveShipmentId === (string) $s->id)>
                                 {{ $s->shipment_number }} — Status Saat Ini: {{ $s->statusLabel() }} ({{ $s->originLocation->city }} → {{ $s->destinationLocation->city }})
                             </option>
                         @endforeach
@@ -26,12 +43,24 @@
 
                 <div>
                     <label for="status" class="mb-1.5 block text-xs font-medium text-slate-300">Status Siklus Hidup</label>
-                    <select id="status" name="status" required class="ct-input @error('status') border-red-500/70 @enderror">
-                        @foreach ($statuses as $st)
-                            <option value="{{ $st }}" @selected(old('status') === $st)>{{ \App\Support\CargoLabels::shipmentStatus($st) }}</option>
-                        @endforeach
+                    <select id="status" name="status" required @disabled(empty($initialAllowedStatuses)) class="ct-input @error('status') border-red-500/70 @enderror">
+                        @if (empty($initialAllowedStatuses))
+                            <option value="">
+                                {{ ! empty($selectedTerminalShipment) ? 'Tidak ada status lanjutan (Terkirim)' : 'Pilih pengiriman terlebih dahulu...' }}
+                            </option>
+                        @else
+                            @foreach ($initialAllowedStatuses as $st)
+                                <option value="{{ $st }}" @selected(old('status', $activeShipment?->current_status) === $st)>{{ $statusLabels[$st] ?? $st }}</option>
+                            @endforeach
+                        @endif
                     </select>
-                    <p class="mt-1 text-[11px] text-slate-400">Urutan yang diizinkan: Dibuat → Dijadwalkan → Telah Dijemput → Dalam Perjalanan → Terkirim.</p>
+                    <p id="ct-status-helper" class="mt-1 text-[11px] text-slate-400">
+                        @if (! empty($initialAllowedStatuses))
+                            Status yang diizinkan untuk tahap saat ini: {{ collect($initialAllowedStatuses)->map(fn (string $st): string => $statusLabels[$st] ?? $st)->implode(' / ') }}.
+                        @else
+                            Urutan siklus hidup: Dibuat → Dijadwalkan → Telah Dijemput → Dalam Perjalanan → Terkirim (status akhir).
+                        @endif
+                    </p>
                     @error('status') <p class="mt-1 text-xs text-red-400">{{ $message }}</p> @enderror
                 </div>
 
@@ -102,10 +131,74 @@
 
     <script nonce="{{ \Illuminate\Support\Facades\Vite::cspNonce() }}">
         document.addEventListener('DOMContentLoaded', () => {
+            const shipmentSelect = document.getElementById('shipment_id');
+            const statusSelect = document.getElementById('status');
+            const statusHelper = document.getElementById('ct-status-helper');
+            const terminalNotice = document.getElementById('ct-terminal-shipment-notice');
             const locSelect = document.getElementById('location_id');
             const nameInput = document.getElementById('location_name');
             const latInput = document.getElementById('latitude');
             const lngInput = document.getElementById('longitude');
+
+            const allowedTransitions = {{ \Illuminate\Support\Js::from($allowedTransitions) }};
+            const statusLabels = {{ \Illuminate\Support\Js::from($statusLabels) }};
+
+            const syncAllowedStatuses = () => {
+                if (!shipmentSelect || !statusSelect) return;
+
+                const selectedOpt = shipmentSelect.selectedOptions[0];
+                const currentStatus = selectedOpt?.dataset?.currentStatus || '';
+                const allowed = currentStatus ? (allowedTransitions[currentStatus] || []) : [];
+
+                statusSelect.innerHTML = '';
+
+                if (!selectedOpt || !selectedOpt.value) {
+                    const opt = document.createElement('option');
+                    opt.value = '';
+                    opt.textContent = 'Pilih pengiriman terlebih dahulu...';
+                    statusSelect.appendChild(opt);
+                    statusSelect.disabled = true;
+                    if (statusHelper) {
+                        statusHelper.textContent = 'Urutan siklus hidup: Dibuat → Dijadwalkan → Telah Dijemput → Dalam Perjalanan → Terkirim (status akhir).';
+                    }
+                    return;
+                }
+
+                if (terminalNotice) {
+                    terminalNotice.classList.add('hidden');
+                }
+
+                if (allowed.length === 0) {
+                    const opt = document.createElement('option');
+                    opt.value = '';
+                    opt.textContent = 'Tidak ada status lanjutan (Terkirim)';
+                    statusSelect.appendChild(opt);
+                    statusSelect.disabled = true;
+                    if (statusHelper) {
+                        statusHelper.textContent = 'Pengiriman berstatus Terkirim tidak memiliki status lanjutan.';
+                    }
+                    return;
+                }
+
+                allowed.forEach((st) => {
+                    const opt = document.createElement('option');
+                    opt.value = st;
+                    opt.textContent = statusLabels[st] || st;
+                    statusSelect.appendChild(opt);
+                });
+
+                statusSelect.disabled = false;
+                if (allowed.includes(currentStatus)) {
+                    statusSelect.value = currentStatus;
+                }
+                if (statusHelper) {
+                    statusHelper.textContent = 'Status yang diizinkan untuk tahap saat ini: '
+                        + allowed.map((st) => statusLabels[st] || st).join(' / ')
+                        + '.';
+                }
+            };
+
+            shipmentSelect?.addEventListener('change', syncAllowedStatuses);
 
             locSelect?.addEventListener('change', () => {
                 const opt = locSelect.selectedOptions[0];

@@ -67,7 +67,7 @@ class AppServiceProvider extends ServiceProvider
             DB::afterCommit(static fn () => DashboardService::invalidateCache());
         };
 
-        foreach ([Shipment::class, ShipmentException::class, Carrier::class, User::class] as $modelClass) {
+        foreach ([Shipment::class, ShipmentException::class, Carrier::class, Location::class, User::class] as $modelClass) {
             $modelClass::saved($invalidateDashboard);
             $modelClass::deleted($invalidateDashboard);
         }

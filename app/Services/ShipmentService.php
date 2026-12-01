@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Shipment;
+use App\Models\TrackingEvent;
 use App\Models\User;
 use App\Support\SecurityHelper;
 use Carbon\CarbonImmutable;
@@ -131,7 +132,7 @@ class ShipmentService
             $shipmentData['shipment_number'] = ! empty($shipmentData['shipment_number'])
                 ? strtoupper(trim((string) $shipmentData['shipment_number']))
                 : Shipment::generateShipmentNumber();
-            $shipmentData['current_status'] = $shipmentData['current_status'] ?? Shipment::STATUS_CREATED;
+            $shipmentData['current_status'] = Shipment::STATUS_CREATED;
             $shipmentData['estimated_arrival'] = $shipmentData['estimated_arrival'] ?? $shipmentData['expected_arrival'];
             $shipmentData['created_by'] = $creator->id;
 
@@ -161,15 +162,29 @@ class ShipmentService
     public function update(Shipment $shipment, array $data, ?User $actor = null): Shipment
     {
         return DB::transaction(function () use ($shipment, $data, $actor): Shipment {
-            $shipmentData = Arr::except($data, ['items']);
+            $lockedShipment = Shipment::query()
+                ->whereKey($shipment->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $shipmentData = Arr::except($data, ['items', 'current_status']);
             if (! empty($shipmentData['shipment_number'])) {
                 $shipmentData['shipment_number'] = strtoupper(trim((string) $shipmentData['shipment_number']));
             }
 
-            $shipment->update($shipmentData);
+            $previousStatus = $lockedShipment->current_status;
+            $requestedStatus = ! empty($data['current_status'])
+                ? (string) $data['current_status']
+                : $previousStatus;
+
+            if ($requestedStatus !== $previousStatus && ! $actor) {
+                $shipmentData['current_status'] = $requestedStatus;
+            }
+
+            $lockedShipment->update($shipmentData);
 
             if (array_key_exists('items', $data)) {
-                $this->syncItems($shipment, $data['items'] ?? []);
+                $this->syncItems($lockedShipment, $data['items'] ?? []);
             }
 
             if ($actor) {
@@ -177,12 +192,22 @@ class ShipmentService
                     $actor,
                     'SHIPMENT_UPDATED',
                     'Shipment',
-                    $shipment->id,
-                    "Updated shipment {$shipment->shipment_number}."
+                    $lockedShipment->id,
+                    "Updated shipment {$lockedShipment->shipment_number}."
                 );
+
+                if ($requestedStatus !== $previousStatus) {
+                    $this->shipmentTrackingService->addEvent($lockedShipment, [
+                        'status' => $requestedStatus,
+                        'event_category' => TrackingEvent::CATEGORY_NORMAL,
+                        'occurred_at' => now(),
+                        'location_id' => $lockedShipment->origin_location_id,
+                        'description' => 'Status pengiriman diperbarui melalui penyuntingan pengiriman.',
+                    ], $actor);
+                }
             }
 
-            return $shipment->fresh(['customer', 'carrier', 'originLocation', 'destinationLocation', 'items', 'creator']);
+            return $lockedShipment->fresh(['customer', 'carrier', 'originLocation', 'destinationLocation', 'items', 'creator']);
         });
     }
 

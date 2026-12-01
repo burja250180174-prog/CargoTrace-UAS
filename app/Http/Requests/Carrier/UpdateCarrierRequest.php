@@ -23,9 +23,11 @@ class UpdateCarrierRequest extends FormRequest
             ]);
         }
 
-        $this->merge([
-            'is_active' => $this->boolean('is_active'),
-        ]);
+        if ($this->has('is_active')) {
+            $this->merge([
+                'is_active' => $this->boolean('is_active'),
+            ]);
+        }
     }
 
     /**
@@ -36,6 +38,9 @@ class UpdateCarrierRequest extends FormRequest
         /** @var Carrier $carrier */
         $carrier = $this->route('carrier');
 
-        return StoreCarrierRequest::sharedRules($carrier->id);
+        $rules = StoreCarrierRequest::sharedRules($carrier->id);
+        $rules['is_active'] = ['sometimes', 'boolean'];
+
+        return $rules;
     }
 }

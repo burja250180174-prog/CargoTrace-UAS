@@ -458,7 +458,13 @@
                     const feedback = document.getElementById('ct-geocode-feedback');
                     const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
 
-                    if (!queryInput?.value.trim()) return;
+                    const query = queryInput?.value.trim() || '';
+                    if (query.length < 2) {
+                        feedback.classList.remove('hidden', 'text-green-400');
+                        feedback.classList.add('text-red-400');
+                        feedback.textContent = 'Masukkan kata kunci lokasi minimal 2 karakter untuk mencari koordinat.';
+                        return;
+                    }
                     geocodeBtn.disabled = true;
                     geocodeBtn.textContent = '...';
 
@@ -470,7 +476,7 @@
                                 'Accept': 'application/json',
                                 'X-CSRF-TOKEN': csrf,
                             },
-                            body: JSON.stringify({ query: queryInput.value.trim(), limit: 1 }),
+                            body: JSON.stringify({ query, limit: 1 }),
                         });
                         const data = await res.json();
                         feedback.classList.remove('hidden', 'text-red-400', 'text-green-400');

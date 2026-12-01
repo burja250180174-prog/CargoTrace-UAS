@@ -39,7 +39,7 @@ This guide covers production deployment preparation for **CargoTrace** based str
 
 ```bash
 # 1. Deploy source code (without .env, vendor, or node_modules)
-git clone https://github.com/burja250180174-prog/CargoTrace.git /var/www/cargotrace
+git clone https://github.com/burja250180174-prog/CargoTrace-UAS.git /var/www/cargotrace
 cd /var/www/cargotrace
 
 # 2. Install production PHP dependencies

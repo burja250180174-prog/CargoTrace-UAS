@@ -207,7 +207,12 @@
             const query = queryInput.value.trim() || fallbackQuery;
             const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
 
-            if (!query) return;
+            if (query.length < 2) {
+                feedback.classList.remove('hidden', 'text-green-400');
+                feedback.classList.add('text-red-400');
+                feedback.textContent = 'Masukkan kata kunci lokasi minimal 2 karakter untuk mencari koordinat.';
+                return;
+            }
             searchBtn.disabled = true;
             previewBox.classList.add('hidden');
             resultsWrap.classList.add('hidden');

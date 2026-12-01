@@ -55,11 +55,11 @@ class UpdateShipmentRequest extends FormRequest
             'expected_departure' => ['required', 'date'],
             'expected_arrival' => ['required', 'date', 'after:expected_departure'],
             'current_status' => [
-                'required',
+                'nullable',
                 'string',
                 Rule::in(Shipment::STATUSES),
                 function (string $attribute, mixed $value, \Closure $fail) use ($shipment): void {
-                    if ($value === $shipment->current_status) {
+                    if ($value === null || $value === '' || $value === $shipment->current_status) {
                         return;
                     }
                     if (! $shipment->canTransitionTo((string) $value)) {

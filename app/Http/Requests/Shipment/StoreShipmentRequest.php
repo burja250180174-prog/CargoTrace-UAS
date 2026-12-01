@@ -43,7 +43,7 @@ class StoreShipmentRequest extends FormRequest
             'volume' => ['required', 'numeric', 'min:0.001', 'max:99999999.999'],
             'expected_departure' => ['required', 'date'],
             'expected_arrival' => ['required', 'date', 'after:expected_departure'],
-            'current_status' => ['nullable', 'string', Rule::in(Shipment::STATUSES)],
+            'current_status' => ['nullable', 'string', Rule::in([Shipment::STATUS_CREATED])],
             'notes' => ['nullable', 'string', 'max:2000'],
             'items' => ['required', 'array', 'min:1'],
             'items.*.item_name' => ['required', 'string', 'max:150'],

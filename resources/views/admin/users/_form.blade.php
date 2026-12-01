@@ -35,6 +35,7 @@
         </div>
         <div class="flex items-center pt-6">
             <label class="inline-flex items-center gap-2 text-xs text-slate-200">
+                <input type="hidden" name="is_active" value="0">
                 <input type="checkbox" name="is_active" value="1" @checked(old('is_active', $isEdit ? $user->is_active : true)) class="h-4 w-4 rounded border-slate-700 bg-[#0B1220] text-[#2563EB]">
                 <span>Akun Aktif</span>
             </label>

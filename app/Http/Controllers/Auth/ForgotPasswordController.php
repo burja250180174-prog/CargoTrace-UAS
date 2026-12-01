@@ -29,14 +29,18 @@ class ForgotPasswordController extends Controller
             'email' => ['required', 'string', 'email:rfc', 'max:255'],
         ]);
 
-        $status = Password::sendResetLink([
-            'email' => mb_strtolower(trim($request->string('email')->toString())),
-        ]);
+        $email = mb_strtolower(trim($request->string('email')->toString()));
 
-        return $status === Password::RESET_LINK_SENT
-            ? back()->with('status', __($status))
-            : back()->withInput($request->only('email'))
-                ->withErrors(['email' => __($status)]);
+        try {
+            Password::sendResetLink([
+                'email' => $email,
+            ]);
+        } catch (\Throwable $e) {
+            report($e);
+        }
+
+        // Always return the same generic status regardless of account existence or per-account broker cooldown.
+        return back()->with('status', __('passwords.sent'));
     }
 
     public function showResetForm(Request $request, string $token): View
